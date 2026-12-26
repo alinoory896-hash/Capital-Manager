@@ -1,0 +1,31 @@
+const { test, expect } = require('@playwright/test');
+test('audit fixes', async ({ page }) => {
+  await page.goto('/index.html');
+  const r = await page.evaluate(async () => {
+    const T = Calc.todayIso(), o = {};
+    const fails = async f => { try { await f(); return false; } catch (_) { return true; } };
+    await Accounts.add('a', 'bank', 1000000);
+    const a = DB.get().accounts[0].id;
+    await Savings.addGoal('g', 100, 50, a);
+    const g = DB.get().goals[0].id;
+    await Savings.withdraw(g, 50, a, T); await Savings.removeGoal(g);
+    o.orphan = DB.get().transactions.some(t => Tx.canVoid(t) || Tx.editable(t));
+    await Debts.add('pay', 'x', 100, '', '');
+    const d = DB.get().debts[0].id;
+    await Debts.pay(d, 10, a, T); await Debts.voidPay(d, DB.get().debts[0].payments[0].id); await Debts.remove(d);
+    const c = { title: 'c', direction: 'receive', total: 100, prepay: 0, count: 2, amount: 50, startDate: T, firstDue: T, period: 'monthly' };
+    await Inst.create(c);
+    const id = DB.get().contracts[0].id;
+    await Inst.pay(id, 10, a, T); await Inst.voidPay(id, 1, DB.get().contracts[0].installments[0].payments[0].id); await Inst.remove(id);
+    o.left = DB.get().debts.length + DB.get().contracts.length;
+    await Cal.addPlanned('expense', 'p', 100, Calc.addDays(T, 5)); await Cal.realize(DB.get().planned[0].id, a);
+    o.balance = Accounts.balance(DB.get().accounts[0]);
+    await Capital.addAsset('gold', 'gold', 10, 20, T, '');
+    await DB.commitWithLock(s => DB.convertCurrencyUnit(s, 'تومان', 'ریال'));
+    o.history = DB.get().assets[0].history[0].value;
+    go('dashboard');
+    return o;
+  });
+  expect(r).toEqual({ orphan: false, left: 0, balance: 999900, history: 200 });
+  await expect(page.locator('.dash-main-balance')).toBeVisible();
+});
