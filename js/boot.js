@@ -3,7 +3,7 @@ function snapshotForms() {
   const out = {};
   document.querySelectorAll('#view form[data-preserve]').forEach(f => {
     const key = f.dataset.preserve;
-    out[key] = fd(f);
+    out[key] = [...f.elements].filter(e => e.name && !['file','password','submit','button'].includes(e.type)).map(e => [e.name, e.value, e.checked]);
   });
   return out;
 }
@@ -12,9 +12,12 @@ function restoreForms(snap) {
   Object.entries(snap).forEach(([key, vals]) => {
     const f = document.querySelector(`#view form[data-preserve="${key}"]`);
     if (!f) return;
-    Object.entries(vals).forEach(([name, val]) => {
-      const inp = f.elements[name];
-      if (inp && typeof val === 'string' && !inp.readOnly) inp.value = val;
+    if (!Array.isArray(vals)) return;
+    vals.forEach(([name, val, checked]) => {
+      const inp = [...f.elements].find(e => e.name === name && (e.type !== 'radio' || e.value === val));
+      if (!inp) return;
+      if (inp.type === 'checkbox' || inp.type === 'radio') inp.checked = checked;
+      else if (!inp.readOnly || inp.dataset.date) inp.value = val;
     });
   });
 }
@@ -38,9 +41,8 @@ function render(opts = {}) {
   $('#bell').setAttribute('aria-label', n ? `اعلان‌ها، ${n} اعلان جدید` : 'اعلان‌ها');
   $('#bell').title = n ? `${n} اعلان` : 'اعلان‌ها';
   nav();
-  applyTheme(getTheme());
   try {
-    const pageFn = { search: searchPage, dashboard, installments: instPage, capital: capitalPage, reports: reportsPage, calendar: calendarPage, notifications: notifPage, debts: debtsPage, transactions, accounts, settings, about: aboutPage }[page];
+    const pageFn = { budget: budgetSettingsCard, search: searchPage, dashboard, installments: instPage, capital: capitalPage, reports: reportsPage, calendar: calendarPage, recurring: recurringCard, notifications: notifPage, debts: debtsPage, transactions, accounts, settings, about: aboutPage }[page];
     if (typeof pageFn !== 'function') throw new Error('صفحه ناشناخته است');
     pageHtml = pageFn();
   } catch (err) {
@@ -49,12 +51,24 @@ function render(opts = {}) {
     pageHtml = `<div class="card neg" role="alert"><b>این بخش به‌دلیل ناسازگاری یک رکورد بارگذاری نشد.</b><p>اطلاعات خام حفظ شده‌اند. از پشتیبان‌گیری استفاده کنید و برای بررسی به تنظیمات بروید.</p><button type="button" data-action="go" data-id="settings">رفتن به تنظیمات و بازیابی</button></div>`;
   }
   const quarantined = (DB.get().quarantine || []).length;
-  const quarantineNotice = quarantined ? `<div class="card neg" role="status"><b>${quarantined} رکورد ناسازگار قرنطینه شده است.</b><p>رکوردهای سالم در دسترس‌اند و داده‌های قرنطینه‌شده حذف نشده‌اند؛ پیش از پاک‌سازی، خروجی پشتیبان بگیرید.</p><div class="mt-6"><button type="button" data-action="export-quarantine">خروجی قرنطینه</button> <button type="button" data-action="go" data-id="settings">مدیریت در تنظیمات</button></div><details><summary>مشاهده جزئیات قرنطینه</summary><ul>${DB.get().quarantine.slice(-30).map(x => `<li>${esc(x.label)}: ${esc(x.reason)}</li>`).join('')}</ul></details></div>` : '';
+  const quarantineNotice = quarantined ? `<div class="card neg" role="status"><b>${quarantined} رکورد ناسازگار قرنطینه شده است.</b><p>رکوردهای سالم در دسترس‌اند و داده‌های قرنطینه‌شده حذف نشده‌اند؛ پیش از پاک‌سازی، خروجی پشتیبان بگیرید.</p>${DB.get().quarantine.some(x => x.detached) ? '<p>تراکنش‌ها و پرداخت‌های وابسته حفظ شده‌اند ولی پیوندشان برداشته شده است؛ موجودی و مانده‌ها را بررسی کنید.</p>' : ''}<div class="mt-6"><button type="button" data-action="export-quarantine">خروجی قرنطینه</button> <button type="button" data-action="go" data-id="settings">مدیریت در تنظیمات</button></div><details><summary>مشاهده جزئیات قرنطینه</summary><ul>${DB.get().quarantine.slice(-30).map(x => `<li>${esc(x.label)}: ${esc(x.reason)}</li>`).join('')}</ul></details></div>` : '';
   const act = document.activeElement, keep = act && $('#view').contains(act) && act.dataset.action ? { ...act.dataset } : null;
-  $('#view').innerHTML = swBanner + lockCapabilityBanner + recoveryBanner + quarantineNotice + `<h1 class="pt" tabindex="-1">${esc(PAGES[page] || 'نتایج جستجو')}</h1>` + pageHtml;
+  $('#view').innerHTML = swBanner + lockCapabilityBanner + recoveryBanner + quarantineNotice + `<h1 class="pt" tabindex="-1">${esc(PAGES[page] || 'نتایج جستجو')}</h1>` + groupTabs() + pageHtml;
+  document.title = (PAGES[page] || 'نتایج جستجو') + ' · ' + APP_NAME;
+  $('#fab').hidden = page === 'dashboard' && !DB.get().accounts.length;
   UI.enhance($('#view'));
   if (preserve) restoreForms(preserve);
-  if (typeof polish === 'function') polish();
+  else if (!Vault.active()) {
+    try {
+      const draftRaw = sessionStorage.getItem('capital-manager-draft-forms');
+      if (draftRaw) {
+        const draft = JSON.parse(draftRaw);
+        restoreForms(draft);
+        sessionStorage.removeItem('capital-manager-draft-forms');
+      }
+    } catch (_) {}
+  }
+  if (window.POLISH_READY) polish();
   if (document.body.classList.contains('privacy-on')) $('#view').querySelectorAll('svg title').forEach(t => t.remove());
   if (keep) { const el = [...$('#view').querySelectorAll('[data-action]')].find(x => Object.keys(keep).every(k => x.dataset[k] === keep[k])); if (el) el.focus({ preventScroll: true }); }
   if (opts.focusHeading) {
@@ -74,7 +88,7 @@ $('#search').oninput = e => {
   _searchT = setTimeout(() => {
     q = e.target.value.trim();
     if (q) go('search', false);
-    else if (page === 'search') go('dashboard', false);
+    else if (page === 'search') go(window.lastPage || 'dashboard', false);
     else render({ preserveForms: true });
   }, 150);
 };
@@ -83,22 +97,28 @@ if ($('#searchClear')) {
     $('#search').value = '';
     q = '';
     syncSearchClear();
-    if (page === 'search') go('dashboard', false);
+    if (page === 'search') go(window.lastPage || 'dashboard', false);
     $('#search').focus();
   };
 }
-document.addEventListener('keydown', ev => {
-  const tag = (ev.target && ev.target.tagName) || '';
-  const editing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ev.target && ev.target.isContentEditable);
+document.addEventListener('keydown', e => {
+  const tag = (e.target && e.target.tagName) || '';
+  const editing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable);
   if (document.querySelector('.ov, .lock-screen')) return;
-  if ((editing && (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') || (ev.key === '/' && !editing)) {
-    ev.preventDefault();
-    const s = $('#search');
+  if (((e.ctrlKey || e.metaKey) && e.key && e.key.toLowerCase() === 'k') || (e.key === '/' && !editing)) {
+    e.preventDefault();
+    const s = document.querySelector('#search');
     if (s) { s.focus(); s.select(); }
   }
 });
-const openMenu = () => { $('#side').classList.add('open'); $('#scrim').classList.add('on'); };
-const closeMenu = () => { $('#side').classList.remove('open'); $('#scrim').classList.remove('on'); };
+const setMenuExpanded = v => document.querySelectorAll('[data-action="menu"]').forEach(b => b.setAttribute('aria-expanded', String(v)));
+let menuOpener = null;
+const openMenu = () => { menuOpener = document.activeElement; $('#side').classList.add('open'); $('#scrim').classList.add('on'); setMenuExpanded(true); setTimeout(() => { const f = $('#nav button, #nav a'); if (f) f.focus(); }, 250); };
+const closeMenu = () => {
+  const was = $('#side').classList.contains('open');
+  $('#side').classList.remove('open'); $('#scrim').classList.remove('on'); setMenuExpanded(false);
+  if (was && menuOpener && menuOpener.isConnected) menuOpener.focus();
+};
 $('#scrim').onclick = closeMenu;
 $('.logo').innerHTML = UI.icon('wallet', 22);
 $('.si').innerHTML = UI.icon('search', 18);
@@ -329,6 +349,7 @@ ACTIONS['vault-toggle'] = () => safe(async () => {
       const keys = getVaultKeys();
       try {
         await Vault.enable(r.a, keys);
+    savedFilters();
         await DB.secureVaultMirrors(keys);
         await Vault.flush();
         // کنترل نهایی: داده اصلی و snapshot باید ciphertext باشند و هیچ کلید حساس اضافه‌ای باقی نماند.
@@ -361,19 +382,6 @@ ACTIONS['vault-toggle'] = () => safe(async () => {
   render();
 });
 
-document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && e.key && e.key.toLowerCase() === 'k') {
-    const tag = (e.target && e.target.tagName || '').toLowerCase();
-    if (tag === 'input' || tag === 'textarea') return;
-    e.preventDefault();
-    if (typeof go === 'function') go('search');
-    setTimeout(() => {
-      const inp = document.querySelector('#search') || document.querySelector('#view input[type="search"], #view input[name="q"], #view input[type="text"]');
-      if (inp && typeof inp.focus === 'function') inp.focus();
-    }, 30);
-  }
-});
-
 window.addEventListener('pagehide', () => {
   if (typeof DB !== 'undefined' && typeof DB.flushIDB === 'function') {
     DB.flushIDB().catch(err => console.warn('flushIDB on pagehide:', err));
@@ -384,3 +392,55 @@ const skipLink = document.querySelector('.skip-link');
 if (skipLink) skipLink.addEventListener('click', e => { e.preventDefault(); $('#view').focus(); });
 /* C-01 */
 if (!window.isSecureContext) toast('برای پین، رمزنگاری و پشتیبان رمزدار، برنامه را با HTTPS باز کنید.', 8000);
+
+// میانبر Alt+N: ثبت سریع (مستقل از زبان کیبورد)
+document.addEventListener('keydown', e => {
+  if (e.code !== 'KeyN' || !e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+  if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return;
+  if (document.querySelector('.ov,#pinLock,#vaultLock')) return;
+  e.preventDefault(); quickMenu();
+});
+
+// حرکت بین روزهای تقویم با کلیدهای جهت (چیدمان راست‌به‌چپ)
+document.addEventListener('keydown', e => {
+  const step = { ArrowLeft: 1, ArrowRight: -1, ArrowDown: 7, ArrowUp: -7 }[e.key];
+  const day = step && e.target.closest && e.target.closest('button[data-d]');
+  if (!day) return;
+  const all = [...day.parentElement.querySelectorAll('button[data-d]')];
+  const next = all[all.indexOf(day) + step];
+  e.preventDefault();
+  if (next) next.focus();
+});
+
+// با تغییر نوع گزارش، فقط فیلترهای مؤثر آن نمایش داده می‌شوند
+document.addEventListener('change', e => {
+  const form = e.target.name === 'id' && e.target.closest('form[data-submit="apply-report"]');
+  if (form) form.querySelectorAll('label[data-rf]').forEach(l => { l.hidden = !Rep.uses(e.target.value, l.dataset.rf); });
+});
+
+// نمودار تعاملی: لمس، کلیک یا Enter جزئیات را زیر نمودار نشان می‌دهد
+const showChartDetail = e => {
+  const pick = e.target.closest && e.target.closest('[data-detail]');
+  if (!pick) return;
+  if (e.type === 'keydown') { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); }
+  const card = pick.closest('.card');
+  if (!card) return;
+  let out = card.querySelector('.chart-detail');
+  if (!out) { out = document.createElement('p'); out.className = 'chart-detail rec-amt'; out.setAttribute('aria-live', 'polite'); card.appendChild(out); }
+  out.textContent = pick.dataset.detail;
+  card.querySelectorAll('[data-detail]').forEach(x => x.classList.toggle('picked', x === pick));
+};
+document.addEventListener('click', showChartDetail);
+document.addEventListener('keydown', showChartDetail);
+document.addEventListener('toggle', e => {
+  if (!e.target.dataset || !e.target.dataset.sec) return;
+  try { localStorage.setItem(DASH_KEY, JSON.stringify({ ...dashSections(), [e.target.dataset.sec]: e.target.open })); } catch (_) {}
+}, true);
+
+/* راهنمای میانبرها با کلید ؟ */
+document.addEventListener('keydown', e => {
+  if ((e.key !== '?' && e.key !== '؟') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return;
+  if (document.querySelector('.ov,#pinLock,#vaultLock')) return;
+  UI.toast('Ctrl+K یا / : جستجو — Alt+N : ثبت سریع', 8000);
+});

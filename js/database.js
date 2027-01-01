@@ -2,208 +2,6 @@
    پشتیبانی چندتب با revision + storage event / BroadcastChannel
    اعتبارسنجی کامل schema نسخه ۳ هنگام load، checkRemote و replace
 */
-/* فشرده‌سازی LZW برای داده‌های بزرگ؛ داده کوچک و قدیمی همان JSON ساده می‌ماند */
-const PACK_TAG = 'Z1:', PACK_LIMIT = 55000;
-function unpack(raw) {
-  if (!raw || !raw.startsWith(PACK_TAG)) return raw;
-  try {
-    let table = new Map(), next = 256, prev = null; const out = [];
-    for (let i = PACK_TAG.length; i < raw.length; i++) {
-      const code = raw.charCodeAt(i);
-      const entry = code < 256 ? String.fromCharCode(code) : table.has(code) ? table.get(code) : prev + prev[0];
-      out.push(entry);
-      if (prev !== null) table.set(next++, prev + entry[0]);
-      prev = entry;
-      if (next === PACK_LIMIT - 1) { table = new Map(); next = 256; prev = null; }
-    }
-    const s = out.join('');
-    if (typeof TextDecoder === 'function') {
-      const bytes = new Uint8Array(s.length);
-      for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
-      return new TextDecoder().decode(bytes);
-    }
-    return decodeURIComponent(escape(s));
-  } catch (_) { return raw; }
-}
-function pack(text, min = 500000) {
-  if (text.length < min) return text;
-  const rawBytes = typeof TextEncoder === 'function' ? new TextEncoder().encode(text) : (() => { const b = unescape(encodeURIComponent(text)); return Uint8Array.from(b, ch => ch.charCodeAt(0)); })();
-  let table = new Map(), next = 256, w = rawBytes[0]; const out = [PACK_TAG];
-  for (let i = 1; i < rawBytes.length; i++) {
-    const c = rawBytes[i], k = w * 256 + c, hit = table.get(k);
-    if (hit !== undefined) { w = hit; continue; }
-    out.push(String.fromCharCode(w)); table.set(k, next++); w = c;
-    if (next === PACK_LIMIT) { table = new Map(); next = 256; }
-  }
-  out.push(String.fromCharCode(w));
-  const packed = out.join('');
-  return unpack(packed) === text ? packed : text;
-}
-
-/* رمزنگاری داده در حالت ذخیره: AES-GCM با کلید PBKDF2. متن باز فقط در حافظه می‌ماند. */
-const Vault = (() => {
-  const TAG = 'E1:', cache = new Map();
-  let key = null, salt = null, pending = Promise.resolve(), failed = null;
-  const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(s); };
-  const un64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-  const sealed = v => !!v && v.startsWith(TAG);
-  /* قالب E1: بخش چهارمِ اختیاری تعداد تکرار است؛ نبود آن یعنی ۳۱۰٬۰۰۰ (داده‌های قبلی) */
-  const KEY_ITER = new WeakMap();
-  const iterOf = raw => { const n = Number(raw.slice(TAG.length).split('.')[3] || 310000); if (!Number.isSafeInteger(n) || n < 100000 || n > 1000000) throw new Error('تعداد تکرار رمزنگاری نامعتبر است'); return n; };
-  const derive = async (pw, s, iter = 600000) => {
-    const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: s, iterations: iter, hash: 'SHA-256' },
-      await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']), { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-    KEY_ITER.set(k, iter);
-    return k;
-  };
-  const seal = async (text, k = key, s = salt) => {
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(text));
-    const iter = KEY_ITER.get(k);
-    return TAG + [b64(s), b64(iv), b64(new Uint8Array(ct)), ...(iter && iter !== 310000 ? [iter] : [])].join('.');
-  };
-  const open = async (raw, k = key) => {
-    const [, iv, ct] = raw.slice(TAG.length).split('.');
-    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un64(iv) }, k, un64(ct)));
-  };
-  const get = k => { const raw = localStorage.getItem(k); return sealed(raw) ? (key && cache.has(k) ? cache.get(k) : null) : raw; };
-  const set = (k, v) => {
-    if (!key) {
-      if (sealed(localStorage.getItem(k))) throw new Error('داده رمزنگاری شده است؛ ابتدا قفل را باز کنید');
-      localStorage.setItem(k, v); return;
-    }
-    const hadPrev = cache.has(k), prevVal = cache.get(k);
-    cache.set(k, v);
-    pending = pending.then(async () => {
-      const box = await seal(v);
-      localStorage.setItem(k, box);
-      if (typeof IDBStore !== 'undefined' && IDBStore && IDBStore.isSupported()) IDBStore.set(k, box);
-    }).catch(e => {
-      if (hadPrev) cache.set(k, prevVal);
-      else cache.delete(k);
-      failed = e;
-    });
-  };
-  const refresh = async () => {
-    if (!key) return;
-    await pending;
-    for (const k of [...cache.keys()]) {
-      const raw = localStorage.getItem(k);
-      if (!sealed(raw)) { if (raw !== null) { key = null; cache.clear(); return; } cache.delete(k); continue; }
-      try { cache.set(k, await open(raw)); } catch (_) { key = null; cache.clear(); if (typeof location !== 'undefined') location.reload(); throw new Error('رمز داده تغییر کرده است'); }
-    }
-  };
-  const flush = async () => { await pending; if (failed) { const e = failed; failed = null; await refresh(); throw e; } };
-  const unlock = async (pw, keys) => {
-    const raw = localStorage.getItem(keys[0]);
-    if (!sealed(raw)) throw new Error('مخزن اصلی Vault رمزگذاری‌شده نیست یا در دسترس نیست');
-    const s = un64(raw.slice(TAG.length).split('.')[0]);
-    const k = await derive(pw, s, iterOf(raw));
-    const unlocked = new Map();
-    try {
-      unlocked.set(keys[0], await open(raw, k));
-      for (const n of keys.slice(1)) {
-        const value = localStorage.getItem(n);
-        if (value == null) continue;
-        if (!sealed(value)) throw new Error('کلید حساس «' + n + '» خارج از Vault و به‌صورت plaintext ذخیره شده است.');
-        unlocked.set(n, await open(value, k));
-      }
-      cache.clear();
-      unlocked.forEach((value, name) => cache.set(name, value));
-      key = k;
-      salt = s;
-    } catch (e) {
-      cache.clear();
-      key = null;
-      salt = null;
-      throw e;
-    }
-  };
-  const enable = async (pw, keys) => {
-    if (typeof pw !== 'string' || pw.length < 8) throw new Error('رمز باید حداقل ۸ کاراکتر باشد');
-    const s = crypto.getRandomValues(new Uint8Array(16)), k = await derive(pw, s), ready = [];
-    for (const n of keys) {
-      const v = localStorage.getItem(n);
-      if (v === null) continue;
-      const box = await seal(v, k, s);
-      if (await open(box, k) !== v) throw new Error('آزمون رمزنگاری ناموفق بود؛ چیزی تغییر نکرد');
-      ready.push([n, v, box]);
-    }
-    if (!ready.some(r => r[0] === keys[0])) throw new Error('هنوز داده‌ای برای رمزنگاری وجود ندارد');
-    if (ready.some(r => localStorage.getItem(r[0]) !== r[1])) throw new Error('داده هم‌زمان تغییر کرد؛ دوباره تلاش کنید');
-    const written = [];
-    const prevCache = new Map(cache);
-    try {
-      for (const [n, v, box] of ready) {
-        localStorage.setItem(n, box);
-        written.push([n, v]);
-        cache.set(n, v);
-      }
-      key = k; salt = s;
-    } catch (e) {
-      const rollbackErrors = [];
-      for (let i = written.length - 1; i >= 0; i--) {
-        const [n, oldV] = written[i];
-        try { localStorage.setItem(n, oldV); } catch (re) { rollbackErrors.push(re); }
-      }
-      cache.clear();
-      prevCache.forEach((v, n) => cache.set(n, v));
-      if (rollbackErrors.length) {
-        const fatal = new Error('فعال‌سازی Vault شکست خورد و بازگردانی localStorage کامل نشد.');
-        fatal.rollbackFailed = true;
-        fatal.cause = e;
-        fatal.rollbackErrors = rollbackErrors;
-        throw fatal;
-      }
-      throw e;
-    }
-  };
-  // callback فقط پس از نوشتن plaintext در localStorage و پیش از پاک‌کردن کلید حافظه اجرا می‌شود؛
-  // اگر mirror اتمیک IndexedDB شکست بخورد، ciphertextهای قبلی برگردانده می‌شوند.
-  const disable = async (pw, keys, beforeClear) => {
-    await flush();
-    if (!key) return;
-    if (pw !== null) await open(localStorage.getItem(keys[0]), await derive(pw, salt, iterOf(localStorage.getItem(keys[0])))).catch(() => { throw new Error('رمز نادرست است'); });
-    const previous = [...cache].map(([n, value]) => [n, localStorage.getItem(n), value]);
-    const written = [];
-    try {
-      for (const [n, , value] of previous) {
-        localStorage.setItem(n, value);
-        written.push(n);
-      }
-      if (typeof beforeClear === 'function') await beforeClear();
-      key = null; salt = null; cache.clear();
-    } catch (e) {
-      const rollbackErrors = [];
-      for (const [n, oldRaw] of previous) {
-        if (!written.includes(n)) continue;
-        try {
-          if (oldRaw === null) localStorage.removeItem(n);
-          else localStorage.setItem(n, oldRaw);
-        } catch (re) { rollbackErrors.push(re); }
-      }
-      // بررسی واقعی rollback؛ در صورت شکست set/remove، تلاش دوم با ciphertext بازتولیدشده.
-      for (const [n, oldRaw, value] of previous) {
-        if (localStorage.getItem(n) === oldRaw) continue;
-        try {
-          const encrypted = await seal(value);
-          localStorage.setItem(n, encrypted);
-        } catch (re) { rollbackErrors.push(re); }
-      }
-      const unsafe = previous.some(([n]) => !sealed(localStorage.getItem(n)));
-      if (unsafe) {
-        const fatal = new Error('غیرفعال‌سازی Vault شکست خورد و بازگردانی ciphertext به‌طور کامل تأیید نشد.');
-        fatal.rollbackFailed = true;
-        fatal.cause = e;
-        fatal.rollbackErrors = rollbackErrors;
-        throw fatal;
-      }
-      throw e;
-    }
-  };
-  return { get, set, refresh, flush, unlock, enable, disable, active: () => !!key, locked: k => !key && sealed(localStorage.getItem(k)) };
-})();
-
 const DB = (() => {
   const KEY = 'capital-manager-v1';
   const SCHEMA_VERSION = 3;
@@ -270,6 +68,11 @@ const DB = (() => {
     bad(settings.dropPct == null || (Number.isSafeInteger(settings.dropPct) && settings.dropPct >= 0 && settings.dropPct <= 100), 'درصد هشدار افت سرمایه نامعتبر است', 'dropPct', 30);
     bad(typeof settings.allowOverdraft === 'boolean', 'تنظیم اجازه اضافه‌برداشت باید بولی باشد', 'allowOverdraft', false);
     bad(settings.lastBackupAt == null || (typeof settings.lastBackupAt === 'string' && !Number.isNaN(new Date(settings.lastBackupAt).getTime())), 'تاریخ آخرین پشتیبان نامعتبر است', 'lastBackupAt', null);
+    if (settings.budgets != null) {
+      const validBudgets = typeof settings.budgets === 'object' && !Array.isArray(settings.budgets) &&
+        Object.entries(settings.budgets).every(([k, v]) => typeof k === 'string' && k.length <= 80 && Number.isSafeInteger(v) && v > 0);
+      bad(validBudgets, 'تنظیمات بودجه ماهانه نامعتبر است', 'budgets', {});
+    }
     return errs;
   }
 
@@ -362,6 +165,7 @@ const DB = (() => {
       if (!idOk(t.id)) errs.push('شناسه تراکنش نامعتبر');
       if (txIds.has(t.id)) errs.push('شناسه تراکنش تکراری');
       txIds.add(t.id);
+      if (opts.strict && t.title != null && typeof t.title !== 'string') errs.push('عنوان تراکنش نامعتبر است');
       if (!ALL_TX_TYPES.includes(t.type)) errs.push('نوع تراکنش نامعتبر است');
       if (typeof t.amount !== 'number' || !Number.isSafeInteger(t.amount) || t.amount <= 0)
         errs.push('مبلغ تراکنش باید عدد صحیح امن و مثبت باشد');
@@ -422,7 +226,9 @@ const DB = (() => {
       if (!c || typeof c !== 'object') continue;
       registerId(c.id, 'قرارداد');
       if (!Array.isArray(c.installments)) { errs.push('فهرست اقساط قرارداد نامعتبر است'); continue; }
+      const seenN = new Set();
       for (const i of c.installments) {
+        if (opts.strict && i) { if (seenN.has(i.n)) errs.push('شماره قسط تکراری است'); seenN.add(i.n); }
         if (!i || !Number.isSafeInteger(i.n) || i.n < 1 || !Number.isSafeInteger(i.amount) || i.amount < 0 || !validIso(i.due)) errs.push('ساختار قسط نامعتبر است');
         if (i) {
           // P0-5: در v3 فیلدهای penalty، discount، cancelled و payments الزامی و سخت‌گیرانه‌اند.
@@ -451,6 +257,7 @@ const DB = (() => {
         if (!pay || typeof pay !== 'object') { errs.push('پرداخت بدهی نامعتبر است'); continue; }
         registerId(pay.id, 'پرداخت بدهی');
         if (!Number.isSafeInteger(pay.amount) || pay.amount <= 0 || !validIso(pay.date)) errs.push('پرداخت بدهی نامعتبر است');
+        if (opts.strict && !pay.voidedAt && pay.date > Calc.todayIso()) errs.push('تاریخ پرداخت بدهی در آینده است');
         if (opts.strict && pay.txId && !txIds.has(pay.txId)) errs.push('تراکنش مرتبط با پرداخت بدهی یافت نشد: ' + pay.txId);
       }
     }
@@ -559,6 +366,45 @@ const DB = (() => {
     s.seq = maxSeq;
   }
 
+  /* نسخه‌های تا 67.7 دو مخزن بودجه داشتند (budgets و settings.budgets). ادغام در budgets.
+     تبدیل واحد پول فقط budgets را تغییر می‌داد؛ تبدیل‌های بعدی از روی audit روی مقدار قدیمی تکرار می‌شوند.
+     هنگام load اجرا می‌شود، پس نباید به uid وابسته باشد. */
+  function mergeLegacyBudgets(s) {
+    const legacy = s.settings.budgets;
+    delete s.settings.budgets;
+    if (!legacy || typeof legacy !== 'object' || Array.isArray(legacy)) return;
+    const audit = s.audit, notes = [];
+    const lastSet = (k, v) => {
+      const detail = (k + ': ' + v).slice(0, 200);
+      for (let i = audit.length - 1; i >= 0; i--) if (audit[i] && audit[i].action === 'budget_set' && audit[i].detail === detail) return i;
+      return -1;
+    };
+    for (const [k, v] of Object.entries(legacy)) {
+      if (!k || ['__proto__', 'constructor', 'prototype'].includes(k) || !Number.isSafeInteger(v) || v <= 0) continue;
+      const at = lastSet(k, v);
+      let value = v, unsure = false;
+      for (let i = at + 1; i < audit.length; i++) {
+        const a = audit[i];
+        if (!a || a.action !== 'currency_convert') continue;
+        const next = a.detail === 'تومان -> ریال' ? value * 10 : value / 10;
+        if (at < 0 || !Number.isSafeInteger(next)) { unsure = true; value = v; break; }
+        value = next;
+      }
+      const has = Object.prototype.hasOwnProperty.call(s.budgets, k), other = s.budgets[k];
+      if (has && (unsure || lastSet(k, other) > at)) {
+        if (other !== value) notes.push(k + ': مبلغ ' + other + ' نگه داشته شد؛ مبلغ دیگر ' + v + ' بود');
+      } else {
+        s.budgets[k] = value;
+        if (has && other !== value) notes.push(k + ': مبلغ ' + value + ' نگه داشته شد؛ مبلغ دیگر ' + other + ' بود');
+        else if (unsure) notes.push(k + ': واحد مبلغ ' + value + ' را بررسی کنید');
+      }
+    }
+    if (notes.length) {
+      const stamp = Date.now().toString(36);
+      s.audit = audit.concat(notes.map((detail, n) => ({ id: 'bm' + stamp + n, at: new Date().toISOString(), action: 'budget_merge', detail: detail.slice(0, 200) }))).slice(-500);
+    }
+  }
+
   function normalize(obj) {
     const base = empty();
     const s = Object.assign({}, base, obj);
@@ -590,6 +436,7 @@ const DB = (() => {
     s.goals = Array.isArray(obj.goals) ? obj.goals : [];
     s.audit = Array.isArray(obj.audit) ? obj.audit : [];
     s.quarantine = Array.isArray(obj.quarantine) ? obj.quarantine : [];
+    mergeLegacyBudgets(s);
     s.version = SCHEMA_VERSION;
     s.rev = Number.isSafeInteger(s.rev) && s.rev >= 0 ? s.rev : 0;
     assignSeq(s);
@@ -619,6 +466,38 @@ const DB = (() => {
   const broadcastStateChanged = rev => postDBMessage({ type: 'state-changed', rev });
   const broadcastVaultChanged = enabled => postDBMessage({ type: 'vault-changed', enabled: !!enabled, rev: state && state.rev || 0 });
   let pendingNotify = [];
+
+  /* رکوردی که به رکورد قرنطینه‌شده وصل است می‌ماند (تا موجودی تغییر نکند)، ولی پیوندش برداشته می‌شود؛
+     وگرنه بررسی روابط مالی همه commitهای بعدی را رد می‌کند. */
+  function detachQuarantinedLinks(out) {
+    const gone = key => {
+      const kept = new Set((Array.isArray(out[key]) ? out[key] : []).map(x => x && x.id));
+      return new Map(out.quarantine.filter(q => q && q.collection === key && q.record && q.record.id && !kept.has(q.record.id)).map(q => [q.record.id, q.record]));
+    };
+    const txs = gone('transactions'), debts = gone('debts'), contracts = gone('contracts'), goals = gone('goals'), assets = gone('assets');
+    if (!txs.size && !debts.size && !contracts.size && !goals.size && !assets.size) return;
+    let count = 0;
+    const strip = (record, keys) => { keys.forEach(k => delete record[k]); count++; };
+    for (const t of out.transactions || []) {
+      if (assets.has(t.assetOf)) strip(t, ['assetOf']);
+      if (debts.has(t.debtOf) || debts.has(t.debtPaymentOf)) strip(t, ['debtOf', 'debtKind', 'debtCashRole', 'debtPaymentOf', 'debtPaymentId']);
+      if (contracts.has(t.installmentOf) || contracts.has(t.prepayOf)) strip(t, ['installmentOf', 'installmentN', 'installmentPaymentId', 'payGroupId', 'prepayOf']);
+      if (goals.has(t.goalOf)) {
+        t.deletedGoalId = t.goalOf;
+        t.deletedGoalTitle = String(goals.get(t.goalOf).title || '');
+        strip(t, ['goalOf']);
+      }
+    }
+    const unlinkPayments = list => {
+      for (const p of list || []) if (p && txs.has(p.txId)) { strip(p, ['txId']); p.legacyUnlinked = true; }
+    };
+    for (const c of out.contracts || []) for (const i of c.installments || []) unlinkPayments(i.payments);
+    for (const d of out.debts || []) {
+      if (txs.has(d.cashTxId)) strip(d, ['cashTxId', 'cashTxAccountId']);
+      unlinkPayments(d.payments);
+    }
+    if (count) out.quarantine[out.quarantine.length - 1].detached = count;
+  }
 
   /* رکوردهای منفرد نامعتبر را جدا می‌کند تا یک ورودی خراب کل برنامه را متوقف نکند. */
   function quarantineInvalidRecords(data, inPlace = false) {
@@ -709,6 +588,7 @@ const DB = (() => {
     } else if (out.budgets != null) {
       out.budgets = {};
     }
+    detachQuarantinedLinks(out);
     return out;
   }
 
@@ -1007,10 +887,10 @@ const DB = (() => {
       });
       if (!newOnes.length) return;
       const first = newOnes[0];
-      throw new Error('این عملیات باعث منفی‌شدن موجودی حساب «' + first.accountName + '» در تاریخ ' + (first.date || 'نامشخص') + ' می‌شود.');
+      throw new Error('این عملیات باعث منفی‌شدن موجودی حساب «' + first.accountName + '» در تاریخ ' + (first.date ? Calc.isoToJ(first.date) : 'نامشخص') + ' می‌شود.');
     }
     const first = violations[0];
-    throw new Error('این عملیات باعث منفی‌شدن موجودی حساب «' + first.accountName + '» در تاریخ ' + (first.date || 'نامشخص') + ' می‌شود.');
+    throw new Error('این عملیات باعث منفی‌شدن موجودی حساب «' + first.accountName + '» در تاریخ ' + (first.date ? Calc.isoToJ(first.date) : 'نامشخص') + ' می‌شود.');
   }
 
   function restoreInPlace(snapshot) {
@@ -1024,10 +904,15 @@ const DB = (() => {
     cacheEpoch++;
   }
 
+  // رشته ذخیره‌شده‌ای که همین تب نوشته؛ اگر تغییر نکرده باشد، بازخوانی و parse کل داده لازم نیست
+  let knownStored = null;
+  // JSON آخرین commit؛ تا وقتی state عوض نشده (cacheEpoch) نسخه rollback دوباره ساخته نمی‌شود
+  let lastSerialized = null;
   function commit(fn) {
     if (writeLocked) throw new Error('ذخیره‌سازی قفل شده است؛ ابتدا داده خراب را بازیابی یا آگاهانه پاک‌سازی کنید.');
     if (storageUnavailable) throw new Error('فضای ذخیره‌سازی مرورگر در دسترس نیست؛ خروجی پشتیبان بگیرید یا دسترسی مرورگر را فعال کنید.');
-    const snap = JSON.stringify(state), oldRev = state.rev || 0, oldKnown = lastKnownRev;
+    const oldRev = state.rev || 0, oldKnown = lastKnownRev;
+    const snap = lastSerialized && lastSerialized.epoch === cacheEpoch ? lastSerialized.text : JSON.stringify(state);
     let remoteLoaded = false;
     const rollback = () => {
       if (!remoteLoaded) {
@@ -1042,7 +927,8 @@ const DB = (() => {
       listeners.forEach(cb => { try { cb({ type: 'commit', rev }); } catch (err) { console.warn('commit listener error:', err); } });
     };
     try {
-      const raw = idbOnly ? null : unpack(Vault.get(KEY));
+      const stored = idbOnly ? null : Vault.get(KEY);
+      const raw = stored && stored !== knownStored ? unpack(stored) : null;
       if (raw) {
         const latest = JSON.parse(raw);
         if (latest.rev != null && (!Number.isSafeInteger(latest.rev) || latest.rev < 0)) {
@@ -1073,7 +959,9 @@ const DB = (() => {
       const finalize = () => {
         let localCacheWritten = false;
         try {
-          Vault.set(KEY, pack(serialized));
+          const packed = pack(serialized);
+          Vault.set(KEY, packed);
+          knownStored = packed;
           localCacheWritten = true;
           idbOnly = false;
           storageFailure = null;
@@ -1086,6 +974,7 @@ const DB = (() => {
         if (!idbPrimary) mirrorIDB(KEY, serialized);
         lastKnownRev = state.rev;
         cacheEpoch++;
+        lastSerialized = { epoch: cacheEpoch, text: serialized };
         storageHealth.lastPersistedAt = new Date().toISOString();
         storageHealth.lastPersistedRev = state.rev;
         storageHealth.lastError = storageFailure ? String(storageFailure.message || storageFailure) : null;
@@ -1295,6 +1184,19 @@ const DB = (() => {
   } : work);
   function commitWithLock(fn) { return locked(() => commit(fn)); }
 
+  function undoPoint() {
+    const snap = JSON.stringify(state), rev = state.rev || 0;
+    return () => {
+      if (state.rev !== rev + 1) return null;
+      return () => commitWithLock(s => {
+        if (s.rev !== rev + 1) throw new Error('داده تغییر کرده است؛ واگرد ممکن نیست.');
+        const old = JSON.parse(snap);
+        ['audit', 'auditLog'].forEach(k => { if (k in s) old[k] = s[k]; });
+        Object.keys(s).forEach(k => delete s[k]); Object.assign(s, old); s.rev = rev + 1;
+      });
+    };
+  }
+
   function replace(obj) {
     const preErrs = validate(obj, { strict: true });
     if (preErrs.length) {
@@ -1451,6 +1353,12 @@ const DB = (() => {
   function startFreshWithLock() { return withExclusiveLock(() => startFresh()); }
 
   /* P1-1: به‌روزرسانی درجا با migrate/quarantine/normalize هنگام تغییر تب دیگر */
+  /* اگر mirror محلی پر یا کهنه باشد (idbOnly)، نسخه تازه‌تر از IndexedDB خوانده می‌شود */
+  function pullRemote() {
+    if (checkRemote()) return true;
+    return Vault.active() || writeLocked ? false : restoreFromIDBIfNewer();
+  }
+
   function checkRemote() {
     try {
       const raw = unpack(Vault.get(KEY));
@@ -1499,7 +1407,7 @@ const DB = (() => {
           if (typeof location !== 'undefined' && typeof location.reload === 'function') location.reload();
           return;
         }
-        Vault.refresh().then(checkRemote).catch(err => { console.warn('[DB] دریافت تغییرات تب دیگر ناموفق بود:', err && err.message); });
+        Vault.refresh().then(pullRemote).catch(err => { console.warn('[DB] دریافت تغییرات تب دیگر ناموفق بود:', err && err.message); });
       }
     });
     try {
@@ -1509,7 +1417,7 @@ const DB = (() => {
         bc.onmessage = msg => {
           if (!msg.data) return;
           if (msg.data.type === 'state-changed') {
-            Vault.refresh().then(checkRemote).catch(err => { console.warn('[DB] دریافت تغییرات تب دیگر ناموفق بود:', err && err.message); });
+            Vault.refresh().then(pullRemote).catch(err => { console.warn('[DB] دریافت تغییرات تب دیگر ناموفق بود:', err && err.message); });
           } else if (msg.data.type === 'vault-changed') {
             listeners.forEach(fn => { try { fn({ type: 'vault-changed', enabled: !!msg.data.enabled }); } catch (err) { console.warn('[DB] vault listener error:', err && err.message); } });
             // بازسازی حافظه و lock-screen در هر تب؛ از نمایش state بازِ قبلی جلوگیری می‌شود.
@@ -1826,7 +1734,7 @@ const DB = (() => {
   }
 
   return {
-    SCHEMA_VERSION, get, getCacheEpoch, commit, commitWithLock, withVaultLock, notifyVaultChanged, lockForVaultIntegrity,
+    SCHEMA_VERSION, get, getCacheEpoch, commit, commitWithLock, undoPoint, withVaultLock, notifyVaultChanged, lockForVaultIntegrity,
     supportsAtomicLocks: () => (typeof navigator !== 'undefined' && !!(navigator.locks && typeof navigator.locks.request === 'function')) || (idbAvailable() && !Vault.active()),
     uid, nextSeq, compareTx, replace, replaceWithLock, recover, recoverWithLock,
     startFreshWithLock, startFresh, saveAutoSnapshot, getAutoSnapshot,

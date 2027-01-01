@@ -156,5 +156,18 @@ const Debts = (() => {
     });
   }
 
-  return { paid, rem, status, all, add, pay, update, remove, remaining, alerts, voidPay };
+  // با تغییر نام طرف حساب، عنوان تراکنش‌های مرتبط هم اصلاح می‌شود
+  function updateAndRetitle(id, data) {
+    const old = (DB.get().debts.find(d => d.id === id) || {}).party;
+    const retitle = res => {
+      const d = DB.get().debts.find(x => x.id === id);
+      if (!d || !old || d.party === old) return res;
+      return DB.commitWithLock(s => s.transactions.forEach(t => {
+        if ((t.id === d.cashTxId || t.debtPaymentOf === d.id) && t.title && t.title.endsWith(': ' + old)) t.title = t.title.slice(0, -old.length) + d.party;
+      }));
+    };
+    const res = update(id, data);
+    return res && typeof res.then === 'function' ? res.then(retitle) : retitle(res);
+  }
+  return { paid, rem, status, all, add, pay, update: updateAndRetitle, remove, remaining, alerts, voidPay };
 })();

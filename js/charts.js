@@ -8,24 +8,31 @@ const Charts = (() => {
   function donut(items) {
     items = items.filter(x => x.value > 0);
     const t = Calc.safeSum(items, x => x.value, 'جمع نمودار');
+    // گرد کردن به روش بزرگ‌ترین باقی‌مانده تا جمع درصدها دقیقاً ۱۰۰ شود
+    const raw = items.map(x => x.value * 100 / t), pct = raw.map(Math.floor);
+    raw.map((v, i) => [v - pct[i], i]).sort((a, b) => b[0] - a[0]).slice(0, t ? 100 - pct.reduce((a, b) => a + b, 0) : 0).forEach(([, i]) => pct[i]++);
     if (!t) return '<small>داده‌ای نیست</small>';
     const r = 38, cx = 50, cy = 50, circ = 2 * Math.PI * r;
     let offset = 0;
     const slices = items.map((x, i) => {
       const frac = x.value / t;
       const dash = frac * circ;
-      const el = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${COL_HEX[i % 8]}" stroke-width="20" stroke-dasharray="${dash.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"><title>${e(x.label)}: ${(typeof shw === 'function' ? shw : Calc.fmt)(x.value)}</title></circle>`;
+      const el = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${x.tone ? `var(--${x.tone})` : COL_HEX[i % 8]}" stroke-width="20" stroke-dasharray="${dash.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})" class="chart-pick" tabindex="0" role="button" aria-label="${e(x.label)}" data-detail="${e(x.label)}: ${(typeof shw === 'function' ? shw : Calc.fmt)(x.value)} (${pct[i]}٪)"><title>${e(x.label)}: ${(typeof shw === 'function' ? shw : Calc.fmt)(x.value)}</title></circle>`;
       offset += dash;
       return el;
     }).join('');
-    return `<div class="donut-wrap"><svg class="donut-svg" viewBox="0 0 100 100" role="img" aria-label="نمودار سهم">${slices}</svg><div class="donut-legend">${items.map((x, i) => `<div><span class="dot ${COL_CLS[i % 8]}"></span>${e(x.label)}: ${(typeof shw === 'function' ? shw : Calc.fmt)(x.value)} (${Math.round(x.value * 100 / t)}٪)</div>`).join('')}</div></div>`;
+    return `<div class="donut-wrap"><svg class="donut-svg" viewBox="0 0 100 100" role="group" aria-label="نمودار سهم">${slices}</svg><div class="donut-legend">${items.map((x, i) => `<div><span class="dot ${x.tone ? 'tone-' + x.tone : COL_CLS[i % 8]}"></span>${e(x.label)}: ${(typeof shw === 'function' ? shw : Calc.fmt)(x.value)} (${pct[items.indexOf(x)]}٪)</div>`).join('')}</div></div>`;
   }
 
   function line(pts) {
     if (pts.length < 2) return '<small>برای رسم نمودار حداقل دو ماه داده لازم است</small>';
     const w = 300, h = 110, vs = pts.map(p => p.value), mn = Math.min(...vs), r = (Math.max(...vs) - mn) || 1;
     const xy = pts.map((p, i) => [10 + i * (w - 20) / (pts.length - 1), h - 10 - (p.value - mn) / r * (h - 25)]);
-    return `<svg class="line-svg" viewBox="0 0 ${w} ${h + 14}" role="img" aria-label="نمودار روند"><polyline fill="none" stroke="var(--ok)" stroke-width="2" points="${xy.map(a => a.join(',')).join(' ')}"/>${xy.map((a, i) => `<circle cx="${a[0]}" cy="${a[1]}" r="3" fill="var(--ink)"><title>${(typeof shw === 'function' ? shw : Calc.fmt)(pts[i].value)}</title></circle><text x="${a[0]}" y="${h + 10}" font-size="9" text-anchor="middle" fill="currentColor">${e(pts[i].label.slice(5))}</text>`).join('')}</svg>`;
+    const MN = ['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
+    const val = n => (typeof shw === 'function' ? shw : Calc.fmt)(n);
+    const name = p => MN[Number(p.label.slice(5)) - 1] || p.label;
+    const dots = xy.map((a, i) => { const info = e(name(pts[i]) + ': ' + val(pts[i].value)); return `<g class="chart-pick" tabindex="0" role="button" aria-label="${info}" data-detail="${info}"><circle cx="${a[0]}" cy="${a[1]}" r="12" fill="transparent"/><circle cx="${a[0]}" cy="${a[1]}" r="3" fill="var(--ink)"/>${pts.length <= 6 || i % 2 === (pts.length - 1) % 2 ? `<text x="${a[0]}" y="${h + 10}" font-size="9" text-anchor="middle" fill="currentColor">${e(name(pts[i]))}</text>` : ''}</g>`; }).join('');
+    return `<p class="muted-note">${e(name(pts[pts.length - 1]))}: <b>${val(pts[pts.length - 1].value)}</b></p><svg class="line-svg" viewBox="-8 0 ${w + 16} ${h + 14}" role="group" aria-label="نمودار روند"><polyline fill="none" stroke="var(--ok)" stroke-width="2" points="${xy.map(a => a.join(',')).join(' ')}"/>${dots}</svg>`;
   }
 
   /* P0-7: فقط تراکنش‌های فعال (ابطال‌نشده) */
@@ -78,7 +85,8 @@ const Charts = (() => {
   function installmentStatus() {
     const m = {};
     Inst.all().forEach(c => c.installments.forEach(i => { const s = Inst.status(i); m[s] = (m[s] || 0) + 1; }));
-    return Object.entries(m).map(([label, value]) => ({ label, value }));
+    const TONE = { 'سررسید گذشته': 'bad', 'پرداخت شده': 'ok', 'پرداخت جزئی': 'warn', 'پرداخت نشده': 'pri', 'لغو شده': 'mut' };
+    return Object.entries(m).map(([label, value]) => ({ label, value, tone: TONE[label] }));
   }
 
   function expenseShare() {

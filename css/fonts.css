@@ -1,15 +1,8 @@
-/* فونت محلی Vazirmatn — بدون وابستگی به CDN */
+/* فونت محلی متغیر (Variable Font) Vazirmatn — پشتیبانی از تمام وزن‌های ۱۰۰ تا ۹۰۰ با یک درخواست */
 @font-face {
   font-family: 'Vazirmatn';
-  src: url('../fonts/Vazirmatn-Regular.woff2') format('woff2');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Vazirmatn';
-  src: url('../fonts/Vazirmatn-Bold.woff2') format('woff2');
-  font-weight: 700;
+  src: url('../fonts/Vazirmatn-Variable.woff2') format('woff2');
+  font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }

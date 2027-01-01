@@ -10,15 +10,23 @@ const Cal = (() => {
     const iso = d => { const x = Calc.toGregorian(jy, jm, d); return x[0] + '-' + String(x[1]).padStart(2, '0') + '-' + String(x[2]).padStart(2, '0'); };
     return { offset: (dow + 1) % 7, days: Array.from({ length: monthDays(jy, jm) }, (_, i) => ({ d: i + 1, iso: iso(i + 1) })) };
   }
-  function all() {
+  /* until اختیاری: تکرارهای بعدی دوره‌ای‌ها تا آن تاریخ، فقط برای نمایش (projected) */
+  function all(until) {
     const e = [];
     Inst.all().forEach(c => {
       if (Inst.contractStatus(c) === 'cancelled') return;
-      c.installments.forEach(i => { if (Inst.rem(i) > 0) e.push({ date: i.due, kind: c.direction === 'receive' ? 'inst-in' : 'inst-out', text: c.title + ' - قسط ' + i.n, amount: Inst.rem(i) }); });
+      c.installments.forEach(i => { if (Inst.rem(i) > 0) e.push({ date: i.due, kind: c.direction === 'receive' ? 'inst-in' : 'inst-out', text: c.title + ' - قسط ' + i.n, amount: Inst.rem(i), ref: { a: 'pay-inst', id: c.id, n: i.n, t: c.direction === 'receive' ? 'وصول قسط' : 'پرداخت قسط' } }); });
     });
-    Debts.all().forEach(d => { if (d.due && Debts.rem(d) > 0) e.push({ date: d.due, kind: d.kind, text: (d.kind === 'recv' ? 'مطالبه ' : 'بدهی ') + d.party, amount: Debts.rem(d) }); });
+    Debts.all().forEach(d => { if (d.due && Debts.rem(d) > 0) e.push({ date: d.due, kind: d.kind, text: (d.kind === 'recv' ? 'مطالبه ' : 'بدهی ') + d.party, amount: Debts.rem(d), ref: { a: 'pay-debt', id: d.id, t: d.kind === 'recv' ? 'ثبت وصول' : 'ثبت پرداخت' } }); });
     DB.get().planned.forEach(p => { if (!p.done) e.push({ date: p.date, kind: 'plan-' + p.kind, text: p.title, amount: p.amount, pid: p.id }); });
-    (DB.get().recurring || []).forEach(r => e.push({ date: r.nextDate, kind: 'rec-' + r.kind, text: r.title, amount: r.amount }));
+    (DB.get().recurring || []).forEach(r => {
+      e.push({ date: r.nextDate, kind: 'rec-' + r.kind, text: r.title, amount: r.amount, ref: r.nextDate <= Calc.todayIso() ? { a: 'record-recurring', id: r.id, t: 'ثبت این دوره' } : undefined });
+      if (!until || !r.nextDate) return;
+      const day = r.day || Number(Calc.isoToJ(r.nextDate).slice(8));
+      for (let d = Savings.nextDate(r.nextDate, r.period, day), k = 0; d <= until && k < 600; d = Savings.nextDate(d, r.period, day), k++) {
+        e.push({ date: d, kind: 'rec-' + r.kind, text: r.title, amount: r.amount, projected: true });
+      }
+    });
     return e;
   }
   function addPlanned(kind, title, amount, date) {

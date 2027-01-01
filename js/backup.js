@@ -37,6 +37,17 @@ const Backup = (() => {
     return _checksum === expected;
   }
 
+  /* هشدارهای غیرمسدودکننده: پشتیبان قدیمی ممکن است checksum یا تراکنش پس‌انداز نداشته باشد */
+  function warnings(raw, data) {
+    const out = [];
+    if (!raw || !raw._checksum) out.push('فایل checksum ندارد؛ سالم بودن آن قابل بررسی نیست');
+    for (const g of (data && data.goals) || []) {
+      const sum = (data.transactions || []).filter(t => t && t.goalOf === g.id && !t.voidedAt)
+        .reduce((n, t) => n + (t.type === 'withdraw' ? t.amount : t.type === 'deposit' ? -t.amount : 0), 0);
+      if (sum !== g.saved) out.push('مانده پس‌انداز «' + g.title + '» با تراکنش‌ها نمی‌خواند');
+    }
+    return out;
+  }
   async function verifyChecksumAsync(obj) {
     if (!obj || typeof obj !== 'object' || !obj._checksum) return true;
     const { _checksum, _checksumAlg, ...rest } = obj;
@@ -59,6 +70,24 @@ const Backup = (() => {
         await DB.commitWithLock(s => { s.settings.lastBackupAt = new Date().toISOString(); });
       }
     } catch (err) { console.warn('ثبت تاریخ آخرین پشتیبان ناموفق بود:', err && err.message ? err.message : err); }
+  };
+
+  /* ذخیره مستقیم در فایل انتخابی کاربر (File System Access)؛ تاریخ پشتیبان فقط پس از نوشتن موفق ثبت می‌شود */
+  const saveToFile = async () => {
+    let handle;
+    try {
+      handle = await window.showSaveFilePicker({ id: 'capital-backup', suggestedName: 'capital-backup-' + Calc.todayIso() + '.json', types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }] });
+    } catch (err) {
+      if (err && err.name === 'AbortError') return false;
+      throw err;
+    }
+    const env = await buildBackupEnvelopeAsync(DB.get());
+    const writer = await handle.createWritable();
+    await writer.write(JSON.stringify(env));
+    await writer.close();
+    const info = DB.recoveryInfo ? DB.recoveryInfo() : {};
+    if (!info.writeLocked && !info.storageUnavailable) await DB.commitWithLock(s => { s.settings.lastBackupAt = new Date().toISOString(); });
+    return true;
   };
 
   const exportCSV = () => {
@@ -109,14 +138,20 @@ const Backup = (() => {
     const raw = JSON.stringify(await buildBackupEnvelopeAsync(DB.get()));
     const enc = await encryptText(raw, password);
     dl('capital-backup-enc-' + Calc.todayIso() + '.json', enc, 'application/json');
-    const info = DB.recoveryInfo();
-    if (!info.writeLocked && !info.storageUnavailable) await DB.commitWithLock(s => { s.settings.lastBackupAt = new Date().toISOString(); });
+    try {
+      const info = DB.recoveryInfo ? DB.recoveryInfo() : {};
+      if (!info.writeLocked && !info.storageUnavailable) {
+        await DB.commitWithLock(s => { s.settings.lastBackupAt = new Date().toISOString(); });
+      }
+    } catch (err) { console.warn('ثبت تاریخ آخرین پشتیبان رمزنگاری‌شده ناموفق بود:', err && err.message ? err.message : err); }
   };
 
   const importJSON = async (file, password, preReadText) => {
     if (!file) throw new Error('فایلی انتخاب نشده است');
     if (file.size && file.size > MAX_IMPORT_BYTES) throw new Error('حجم فایل پشتیبان بیش از حد مجاز (۵۰ مگابایت) است');
     const text = typeof preReadText === 'string' ? preReadText : await file.text();
+    const byteLen = typeof TextEncoder === 'function' ? new TextEncoder().encode(text).length : text.length;
+    if (byteLen > MAX_IMPORT_BYTES) throw new Error('حجم فایل پشتیبان بیش از حد مجاز (۵۰ مگابایت) است');
     let obj;
     try { obj = JSON.parse(text); } catch (_) { throw new Error('فایل JSON معتبر نیست'); }
     if (obj && obj._encrypted) {
@@ -124,6 +159,8 @@ const Backup = (() => {
       try { obj = JSON.parse(plain); } catch (_) { throw new Error('محتوای رمزگشایی‌شده معتبر نیست'); }
     }
     if (!(await verifyChecksumAsync(obj))) throw new Error('کنترل یکپارچگی (checksum) پشتیبان نامعتبر است؛ فایل ممکن است دستکاری یا ناقص باشد.');
+    const warn = warnings(obj, obj && obj.data && typeof obj.data === 'object' ? obj.data : obj);
+    if (warn.length && typeof document !== 'undefined' && !(await UI.confirm('هشدار سلامت پشتیبان', warn.slice(0, 6).join('\n'), 'با این حال بازیابی شود', true))) throw new Error('بازیابی لغو شد');
     if (obj && '_checksum' in obj) delete obj._checksum;
     if (obj && '_checksumAlg' in obj) delete obj._checksumAlg;
     // Snapshot اجباری: در صورت عدم تأیید نوشتن و read-back، دیتابیس فعلی دست‌نخورده می‌ماند.
@@ -134,5 +171,5 @@ const Backup = (() => {
     return res;
   };
 
-  return { MAX_IMPORT_BYTES, dl, safeCsvCell, buildBackupEnvelope, buildBackupEnvelopeAsync, verifyChecksum, verifyChecksumAsync, exportJSON, exportEncryptedJSON, exportCSV, exportQuarantine, importJSON };
+  return { MAX_IMPORT_BYTES, dl, safeCsvCell, buildBackupEnvelope, buildBackupEnvelopeAsync, verifyChecksum, warnings, verifyChecksumAsync, exportJSON, saveToFile, exportEncryptedJSON, exportCSV, exportQuarantine, importJSON };
 })();

@@ -10,8 +10,10 @@ const Calc = (() => {
     const n = parseInt(t, 10); if (!Number.isSafeInteger(n)) return NaN; return n;
   }
   const fmt = n => {
-    const sign = n < 0 ? "\u2212" : "";
-    return sign + Math.abs(Number(n) || 0).toString().replace(/\B(?=(\d{3})+$)/g, ",");
+    const v = Number(n);
+    if (!Number.isFinite(v)) return '—';
+    const sign = v < 0 ? "\u2212" : "";
+    return sign + Math.abs(v).toString().replace(/\B(?=(\d{3})+$)/g, ",");
   };
   const fmtSigned = n => "<bdi dir=\"ltr\">" + fmt(n) + "</bdi>";
   /* محاسبات مالی: هر جمع باید عدد صحیح امن باقی بماند؛ overflow هرگز بی‌صدا گرد نمی‌شود. */
@@ -54,7 +56,15 @@ const Calc = (() => {
     return [gy, gm, gd];
   }
   const p2 = n => String(n).padStart(2, '0');
-  const isoToJ = iso => { const [y,m,d] = iso.split('-').map(Number); const j = toJalali(y,m,d); return j[0]+'/'+p2(j[1])+'/'+p2(j[2]); };
+  const jCache = new Map(); // تبدیل تابع خالص است؛ الگوریتم تغییری نکرده است
+  const isoToJ = iso => {
+    let out = jCache.get(iso);
+    if (out !== undefined) return out;
+    const [y,m,d] = iso.split('-').map(Number); const j = toJalali(y,m,d); out = j[0]+'/'+p2(j[1])+'/'+p2(j[2]);
+    if (jCache.size >= 20000) jCache.clear();
+    jCache.set(iso, out);
+    return out;
+  };
   function monthDaysJ(jy, jm) {
     if (jm < 1 || jm > 12) return 0;
     if (jm <= 6) return 31;

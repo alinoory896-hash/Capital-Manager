@@ -151,6 +151,7 @@ const IDBStore = (() => {
   function mode() { return isSupported() ? 'indexeddb-available' : 'unavailable'; }
 
   /* کنترل revision و نوشتن payload در یک transaction اتمیک انجام می‌شود. */
+  let lastPut = null; // آخرین مقداری که همین تب نوشته؛ اگر همان باشد، parse دوباره لازم نیست
   function putWithRev(key, value, revKey, expectedRev, nextRev) {
     if (!isSupported()) return Promise.resolve({ ok: false, reason: 'unsupported' });
     if (!Number.isSafeInteger(expectedRev) || expectedRev < 0 || !Number.isSafeInteger(nextRev) || nextRev !== expectedRev + 1) {
@@ -184,13 +185,31 @@ const IDBStore = (() => {
         revReq.onsuccess = () => { currentRev = revReq.result; revReady = true; maybeWrite(); };
         valueReq.onsuccess = () => {
           const old = valueReq.result;
-          currentPayloadRev = old && Number.isSafeInteger(old.rev) && old.rev >= 0 ? old.rev : 0;
+          let parsedRev = 0;
+          if (old && typeof old === 'object' && Number.isSafeInteger(old.rev) && old.rev >= 0) {
+            parsedRev = old.rev;
+          } else if (lastPut && lastPut.key === key && old === lastPut.value) {
+            parsedRev = lastPut.rev;
+          } else if (typeof old === 'string') {
+            try {
+              const obj = JSON.parse(old);
+              if (obj && Number.isSafeInteger(obj.rev) && obj.rev >= 0) parsedRev = obj.rev;
+            } catch (_) {
+              // مقدار قدیمی فشرده یا رمزنگاری‌شده است؛ اتکا به revKey ادامه می‌یابد
+              const m = old.match(/"rev"\s*:\s*(\d+)/);
+              if (m) {
+                const n = Number(m[1]);
+                if (Number.isSafeInteger(n) && n >= 0) parsedRev = n;
+              }
+            }
+          }
+          currentPayloadRev = parsedRev;
           valueReady = true;
           maybeWrite();
         };
         revReq.onerror = () => { try { tx.abort(); } catch (_) { finishReject(revReq.error || new Error('خطا در خواندن revision')); } };
         valueReq.onerror = () => { try { tx.abort(); } catch (_) { finishReject(valueReq.error || new Error('خطا در خواندن داده فعلی')); } };
-        tx.oncomplete = () => finishResolve({ ok: true, rev: nextRev });
+        tx.oncomplete = () => { lastPut = { key, value, rev: nextRev }; finishResolve({ ok: true, rev: nextRev }); };
         tx.onabort = () => {
           if (conflict !== null) finishResolve({ ok: false, conflict: true, actualRev: conflict });
           else finishReject(tx.error || new Error('تراکنش IndexedDB لغو شد'));

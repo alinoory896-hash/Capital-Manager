@@ -16,6 +16,7 @@ const UI = (() => {
     handshake: '<path d="m3 11 4-4 4 2 2-1 5 3-5 6-4-2-3 1z"/><path d="m7 7 3-3 4 1 3 3M10 13l4 4M13 11l4 3M17 7l4 4"/>',
     payments: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4M16 3l2 3"/>',
     account_balance: '<path d="m3 9 9-6 9 6M5 10v9M9 10v9M15 10v9M19 10v9M3 21h18M2 9h20"/>',
+    repeat: '<path d="M17 3l4 4-4 4M3 11V9a2 2 0 0 1 2-2h16M7 21l-4-4 4-4M21 13v2a2 2 0 0 1-2 2H3"/>',
     event: '<rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M8 3v4M16 3v4M3 10h18M8 14h3M8 17h3"/>',
     analytics: '<path d="M4 20V11M10 20V5M16 20v-8M22 20H2"/><path d="m4 8 6-4 6 5 5-6"/>'
   });
@@ -155,7 +156,13 @@ const UI = (() => {
     setTimeout(() => { const f = ov.querySelector('button,select'); if (f) f.focus(); }, 30);
   }
 
-  function ask(title, fields) {
+  const groupFields = (fields, html) => {
+    const opt = f => /اختیاری/.test(f.label), main = fields.filter(f => !opt(f)), extra = fields.filter(opt);
+    if (!main.length || !extra.length) return fields.map(html).join('');
+    return main.map(html).join('') + `<details class="more"${extra.some(f => f.value) ? ' open' : ''}><summary>بیشتر (اختیاری)</summary>${extra.map(html).join('')}</details>`;
+  };
+
+  function ask(title, fields, submit, next) {
     return new Promise(res => {
       const ov = document.createElement('div');
       ov.className = 'ov';
@@ -163,9 +170,10 @@ const UI = (() => {
       ov.setAttribute('aria-modal', 'true');
       ov.setAttribute('aria-labelledby', 'ask-title');
       const prevFocus = document.activeElement;
+      let busy = false;
       const closeAsk = () => { ov.remove(); unlockScroll(); if (prevFocus && prevFocus.focus) try { prevFocus.focus(); } catch (_) {} };
-      ov.innerHTML = `<form class="pk" role="document" novalidate><div class="grab"></div><b id="ask-title">${e(title)}</b>${fields.map(fl => `<label>${e(fl.label)}${fl.kind === 'select' ? `<select name="${e(fl.name)}" aria-label="${e(fl.label)}">${fl.options.map(o => `<option value="${e(o[0])}">${e(o[1])}</option>`).join('')}</select>` : `<input name="${e(fl.name)}" ${fl.kind === 'password' ? 'type="password"' : ''} data-kind="${fl.kind || 'text'}" ${fl.optional ? 'data-optional="1"' : ''} value="${e(fl.value || '')}" aria-label="${e(fl.label)}">${fl.kind === 'money' ? '<div class="amt-chips"><button type="button" class="amt-chip" data-action="add-amt-chip" data-amt="100000">+۱۰۰٬۰۰۰</button><button type="button" class="amt-chip" data-action="add-amt-chip" data-amt="500000">+۵۰۰٬۰۰۰</button><button type="button" class="amt-chip" data-action="add-amt-chip" data-amt="1000000">+۱٬۰۰۰٬۰۰۰</button></div>' : ''}`}</label>`).join('')}<div class="ask-error" role="alert" hidden></div><div class="modal-actions"><button type="submit" class="p flex-1">تأیید</button><button type="button" data-x>انصراف</button></div></form>`;
-      ov.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.preventDefault(); closeAsk(); res(null); } });
+      ov.innerHTML = `<form class="pk" role="document" novalidate><div class="grab"></div><b id="ask-title">${e(title)}</b>${groupFields(fields, fl => `<label>${fl.kind === 'money' ? `<span>${e(fl.label)} <small>(${e((typeof DB !== 'undefined' && DB.get().settings.unit) || 'تومان')})</small></span>` : e(fl.label)}${fl.kind === 'select' ? `<select ${fl.optional ? '' : 'aria-required="true" '}name="${e(fl.name)}" aria-label="${e(fl.label)}">${fl.options.map(o => `<option value="${e(o[0])}"${String(o[0]) === String(fl.value ?? '') ? ' selected' : ''}>${e(o[1])}</option>`).join('')}</select>` : `<input ${fl.optional ? '' : 'aria-required="true" '}name="${e(fl.name)}" ${fl.kind === 'password' ? 'type="password"' : ''} data-kind="${fl.kind || 'text'}" ${fl.optional ? 'data-optional="1"' : ''} value="${e(String(fl.value ?? ''))}" aria-label="${e(fl.label)}">`}</label>${fl.kind === 'money' ? '<div class="amt-chips"><button type="button" class="amt-chip" data-action="add-amt-chip" data-amt="100000">+۱۰۰٬۰۰۰</button><button type="button" class="amt-chip" data-action="add-amt-chip" data-amt="500000">+۵۰۰٬۰۰۰</button><button type="button" class="amt-chip" data-action="add-amt-chip" data-amt="1000000">+۱٬۰۰۰٬۰۰۰</button></div>' : ''}`)}<div class="ask-error" role="alert" hidden></div><div class="modal-actions"><button type="submit" class="p flex-1">${/^(پرداخت|تسویه)/.test(title) ? 'پرداخت' : /^(ثبت|افزودن)/.test(title) ? 'ثبت' : 'تأیید'}</button>${next ? '<button type="submit" data-next>ثبت و بعدی</button>' : ''}<button type="button" data-x>انصراف</button></div></form>`;
+      ov.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.preventDefault(); if (busy) return; closeAsk(); res(null); } });
       lockScroll(); document.body.appendChild(ov); trapFocus(ov); enhance(ov);
       const f = ov.querySelector('form'), errBox = f.querySelector('.ask-error'), first = f.querySelector('input:not([data-date]),select');
       const clearErr = el => { if (el) el.removeAttribute('aria-invalid'); if (errBox) { errBox.hidden = true; errBox.textContent = ''; } };
@@ -173,7 +181,7 @@ const UI = (() => {
       f.addEventListener('change', ev => clearErr(ev.target));
       const showErr = (el, msg) => {
         if (errBox) { errBox.textContent = msg; errBox.hidden = false; }
-        if (el) { el.setAttribute('aria-invalid', 'true'); try { el.focus(); } catch (_) {} }
+        if (el) { const more = el.closest('details'); if (more) more.open = true; el.setAttribute('aria-invalid', 'true'); try { el.focus(); } catch (_) {} }
       };
       if (first) first.focus();
       const done = v => { closeAsk(); res(v); };
@@ -202,9 +210,15 @@ const UI = (() => {
             if (!iso || !Calc.isValidIso(iso)) return showErr(el, `تاریخ «${fl.label}» نامعتبر است.`);
           }
         }
-        done(data);
+        if (ev.submitter && ev.submitter.hasAttribute('data-next')) data.again = true;
+        if (!submit) return done(data);
+        if (busy) return;
+        busy = true;
+        Promise.resolve().then(() => submit(data)).then(
+          () => { busy = false; done(data); },
+          err => { busy = false; showErr(null, (err && err.message) || 'عملیات ناموفق بود'); });
       };
-      ov.addEventListener('click', ev => { if (ev.target === ov || ev.target.dataset.x !== undefined) done(null); });
+      ov.addEventListener('click', ev => { if (ev.target === ov || ev.target.dataset.x !== undefined) { if (!busy) done(null); } });
     });
   }
 
@@ -253,19 +267,43 @@ const UI = (() => {
   const toastQueue = [];
   let toastBusy = false;
   function toast(msg, ms = 2800, isError = false) {
-    toastQueue.push({ msg: String(msg), ms, isError });
+    toastQueue.push({ msg: String(msg), ms, isError, actionLabel: null, onAction: null });
+    if (!toastBusy) drainToast();
+  }
+  function toastAction(msg, actionLabel, onAction, ms = 6000) {
+    toastQueue.push({ msg: String(msg), ms, isError: false, actionLabel: String(actionLabel || ''), onAction });
     if (!toastBusy) drainToast();
   }
   function drainToast() {
     if (!toastQueue.length) { toastBusy = false; return; }
     toastBusy = true;
-    const { msg, ms, isError } = toastQueue.shift();
+    const { msg, ms, isError, actionLabel, onAction } = toastQueue.shift();
     const t = document.getElementById('toast');
     if (!t) { toastBusy = false; return; }
     t.setAttribute('role', isError ? 'alert' : 'status');
     t.textContent = msg;
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      t.classList.remove('toast-visible');
+      setTimeout(drainToast, 200);
+    };
+    const timer = setTimeout(close, ms);
+    if (actionLabel && typeof onAction === 'function') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-action';
+      btn.textContent = actionLabel;
+      btn.onclick = () => {
+        clearTimeout(timer);
+        close();
+        try { onAction(); } catch (err) { console.warn('toast action failed:', err); }
+      };
+      t.appendChild(document.createTextNode(' '));
+      t.appendChild(btn);
+    }
     t.classList.add('toast-visible');
-    setTimeout(() => { t.classList.remove('toast-visible'); setTimeout(drainToast, 200); }, ms);
   }
 
   function statusChip(text) {
@@ -278,5 +316,5 @@ const UI = (() => {
     return `<span class="st ${cls}">${e(t)}</span>`;
   }
 
-  return { fmtDigits, faStr, fa, icon, enhance, ask, pick, confirm, toast, statusChip, lockScroll, unlockScroll, trapFocus };
+  return { fmtDigits, faStr, fa, icon, enhance, ask, pick, confirm, toast, toastAction, statusChip, lockScroll, unlockScroll, trapFocus };
 })();

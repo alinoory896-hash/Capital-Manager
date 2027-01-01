@@ -1,7 +1,7 @@
 /* مسیریابی و رندر صفحات — بدون inline style و فقط با data-action صریح */
 const $ = s => document.querySelector(s);
 const esc = Calc.esc;
-const toast = (m, ms) => UI.toast(m, ms);
+const toast = (...a) => UI.toast(...a);
 const money = n => document.body.classList.contains('privacy-on') ? '••••' : (n < 0 ? Calc.fmtSigned(n) : Calc.fmt(n)) + ' ' + esc(DB.get().settings.unit || 'تومان');
 const safe = async fn => { try { await fn(); } catch (e) {
   const msg = e && e.message ? e.message : 'عملیات انجام نشد';
@@ -84,6 +84,24 @@ function getPinRecord() {
   try { const raw = localStorage.getItem(PIN_KEY); return raw ? JSON.parse(raw) : null; }
   catch (_) { return null; }
 }
+function recordPinFailure() {
+  const fails = (Number(localStorage.getItem(PIN_LOCK_KEY + '-n')) || 0) + 1;
+  localStorage.setItem(PIN_LOCK_KEY + '-n', String(fails % 5));
+  if (fails >= 5) {
+    const level = Math.min(Number(localStorage.getItem(PIN_LOCK_KEY + '-l')) || 0, 6);
+    localStorage.setItem(PIN_LOCK_KEY + '-l', String(level + 1));
+    const lockSecs = 30 * 2 ** level;
+    const until = Date.now() + lockSecs * 1000;
+    localStorage.setItem(PIN_LOCK_KEY, String(until));
+    return { locked: true, lockSecs, until, remaining: 0 };
+  }
+  return { locked: false, lockSecs: 0, until: 0, remaining: 5 - fails };
+}
+function clearPinFailures() {
+  localStorage.removeItem(PIN_LOCK_KEY + '-n');
+  localStorage.removeItem(PIN_LOCK_KEY + '-l');
+  localStorage.removeItem(PIN_LOCK_KEY);
+}
 async function hashPin(pin, saltHex, iter = 600000) {
   const enc = new TextEncoder();
   const salt = saltHex
@@ -99,6 +117,11 @@ function showLockScreen() {
   if (document.getElementById('pinLock')) return;
   const ov = document.createElement('div');
   ov.id = 'pinLock';
+  // پس‌زمینه تا زمان باز شدن قفل از دسترس صفحه‌خوان و کیبورد خارج می‌شود
+  const behind = [...document.body.children].filter(e => !e.inert && e.id !== 'toast');
+  behind.forEach(e => { e.inert = true; });
+  const removeLock = ov.remove.bind(ov);
+  ov.remove = () => { behind.forEach(e => { e.inert = false; }); removeLock(); };
   ov.className = 'lock-screen';
   ov.setAttribute('role', 'dialog');
   ov.setAttribute('aria-modal', 'true');
@@ -146,22 +169,19 @@ function showLockScreen() {
       const check = await hashPin(String(pin), rec.salt, rec.iter || 310000);
       if (check.hash === rec.hash) {
         clearInterval(lockTimer);
-        localStorage.removeItem(PIN_LOCK_KEY + '-n');
+        clearPinFailures();
         pinUnlocked = true;
         ov.remove();
         UI.unlockScroll();
         render();
       } else {
-        pinFails++;
-        localStorage.setItem(PIN_LOCK_KEY + '-n', String(pinFails % 5));
-        if (pinFails >= 5) {
-          pinLockUntil = Date.now() + 30000;
-          localStorage.setItem(PIN_LOCK_KEY, String(pinLockUntil));
-          pinFails = 0;
-          const msg = '۵ تلاش ناموفق؛ ورود به مدت ۳۰ ثانیه قفل شد';
+        const res = recordPinFailure();
+        if (res.locked) {
+          pinLockUntil = res.until;
+          const msg = `۵ تلاش ناموفق؛ ورود به مدت ${res.lockSecs} ثانیه قفل شد`;
           showPinErr(msg); toast(msg); startCountdown();
         } else {
-          const msg = `پین نادرست است (${5 - pinFails} تلاش باقی‌مانده)`;
+          const msg = `پین نادرست است (${res.remaining} تلاش باقی‌مانده)`;
           showPinErr(msg); toast(msg);
         }
       }
@@ -181,11 +201,12 @@ async function askOldPin() {
   if (Date.now() < Number(localStorage.getItem(PIN_LOCK_KEY))) throw new Error('کمی بعد دوباره تلاش کنید');
   const r = await UI.ask('تأیید پین فعلی', [{ name: 'old', label: 'پین فعلی', kind: 'password' }]);
   if (!r) return false;
-  if ((await hashPin(r.old, rec.salt, rec.iter || 310000)).hash !== rec.hash) { const n = (Number(localStorage.getItem(PIN_LOCK_KEY + '-n')) || 0) + 1;
-    localStorage.setItem(PIN_LOCK_KEY + '-n', String(n % 5));
-    if (n >= 5) localStorage.setItem(PIN_LOCK_KEY, String(Date.now() + 30000));
-    throw new Error('پین فعلی نادرست است'); }
-  localStorage.removeItem(PIN_LOCK_KEY + '-n');
+  if ((await hashPin(r.old, rec.salt, rec.iter || 310000)).hash !== rec.hash) {
+    const res = recordPinFailure();
+    if (res.locked) throw new Error(`پین فعلی نادرست است؛ ورود به مدت ${res.lockSecs} ثانیه قفل شد`);
+    throw new Error(`پین فعلی نادرست است (${res.remaining} تلاش باقی‌مانده)`);
+  }
+  clearPinFailures();
   return true;
 }
 /* قفل خودکار پس از ۵ دقیقه بیکاری یا ماندن در پس‌زمینه */
@@ -194,7 +215,13 @@ const checkIdle = () => {
   const lockedMode = (pinUnlocked && getPinRecord()) || Vault.active();
   if (!lockedMode) return;
   const elapsed = Date.now() - lastActive;
-  if (elapsed > 300000) location.reload();
+  if (elapsed > 300000) {
+    // در حالت فقط-پین پیش‌نویس فرم‌ها ذخیره می‌شود تا کاربر داده تایپ‌شده را از دست ندهد
+    if (!Vault.active() && typeof snapshotForms === 'function') {
+      try { sessionStorage.setItem('capital-manager-draft-forms', JSON.stringify(snapshotForms())); } catch (_) {}
+    }
+    location.reload();
+  }
   else if (elapsed > 270000 && !idleWarned) { idleWarned = true; toast('برنامه پس از ۳۰ ثانیه بیکاری به‌صورت خودکار قفل می‌شود.'); }
 };
 ['pointerdown', 'keydown', 'input', 'scroll'].forEach(ev => document.addEventListener(ev, () => { checkIdle(); lastActive = Date.now(); idleWarned = false; }, true));
@@ -206,23 +233,33 @@ const accOpts = (includeArchived = false) => Accounts.all(includeArchived).map(a
 const accList = () => Accounts.active().map(a => [a.id, a.name]);
 const jNow = () => Calc.isoToJ(Calc.todayIso());
 
-const APP_VERSION = '67.1.2';
+const APP_VERSION = '68.4.0';
 const DEV_EMAIL = 'alinoory896@gmail.com';
 
 function nav() {
-  const ic = { dashboard: 'dashboard', transactions: 'receipt', debts: 'handshake', installments: 'payments', capital: 'account_balance', calendar: 'event', notifications: 'bell', reports: 'analytics', accounts: 'wallet', settings: 'settings', about: 'info' };
-  $('#nav').innerHTML = Object.entries(PAGES).map(([k, v]) => `<a class="${k === page ? 'on' : ''}" href="#${k}"${k === page ? ' aria-current="page"' : ''} data-action="go" data-id="${k}">${UI.icon(ic[k], 20)}${v}</a>`).join('');
+  const ic = { dashboard: 'dashboard', transactions: 'receipt', debts: 'handshake', installments: 'payments', capital: 'account_balance', budget: 'payments', calendar: 'event', recurring: 'repeat', notifications: 'bell', reports: 'analytics', accounts: 'wallet', settings: 'settings', about: 'info' };
+  const link = k => `<a class="${k === page ? 'on' : ''}" href="#${k}"${k === page ? ' aria-current="page"' : ''} data-action="go" data-id="${k}">${UI.icon(ic[k], 20)}${PAGES[k]}</a>`;
+  const groups = [['روزمره', ['dashboard', 'transactions']], ['تعهدات', ['installments', 'debts', 'recurring', 'calendar']], ['سرمایه و تحلیل', ['accounts', 'budget', 'capital', 'reports', 'notifications']], ['سیستم', ['settings', 'about']]];
+  const grouped = groups.flatMap(g => g[1]);
+  groups[3][1].unshift(...Object.keys(PAGES).filter(k => !grouped.includes(k)));
+  $('#nav').innerHTML = groups.map(([title, keys]) => `<small class="nav-group">${title}</small>` + keys.filter(k => PAGES[k]).map(link).join('')).join('');
   $('#appName').textContent = 'مدیریت سرمایه';
-  document.title = APP_NAME;
-  $('#tabs').innerHTML = [['dashboard', 'dashboard', 'داشبورد'], ['transactions', 'receipt', 'تراکنش'], ['gap'], ['installments', 'payments', 'اقساط'], ['menu', 'menu', 'منو']]
-    .map(t => t[0] === 'gap' ? '<span class="gap"></span>' : `<a class="${t[0] === page || (t[0] === 'menu' && !['dashboard', 'transactions', 'installments'].includes(page)) ? 'on' : ''}" href="${t[0] === 'menu' ? '#' : ('#' + t[0])}"${t[0] === page ? ' aria-current="page"' : ''} data-action="${t[0] === 'menu' ? 'menu' : 'go'}" data-id="${t[0]}">${UI.icon(t[1], 22)}<span>${t[2]}</span></a>`).join('');
+  if ($('#menuBtn')) $('#menuBtn').innerHTML = UI.icon('menu', 22);
+  $('#tabs').innerHTML = [['dashboard', 'home', 'خانه'], ['transactions', 'receipt', 'تراکنش'], ['gap'], ['installments', 'payments', 'تعهدات'], ['accounts', 'wallet', 'دارایی']]
+    .map(t => t[0] === 'gap' ? '<span class="gap"></span>' : `<a class="${t[0] === page || (GROUPS[t[0]] || []).includes(page) ? 'on' : ''}" href="${t[0] === 'menu' ? '#' : ('#' + t[0])}"${t[0] === page ? ' aria-current="page"' : ''} data-action="${t[0] === 'menu' ? 'menu' : 'go'}" data-id="${t[0]}">${UI.icon(t[1], 22)}<span>${t[2]}</span></a>`).join('');
 }
 
 /* P3-3: pushState برای تغییر صفحه و حفظ تاریخچه مرورگر */
 function go(p, focusHeading = true) {
   if (!PAGES[p] && p !== 'search') p = 'dashboard';
+  if (p === 'search' && page !== 'search') window.lastPage = page;
   page = p;
-  if (p !== 'search') { q = ''; if ($('#search')) $('#search').value = ''; }
+  ACC_VIEW = null;
+  if (p !== 'search') {
+    q = '';
+    if ($('#search')) $('#search').value = '';
+    if (typeof syncSearchClear === 'function') syncSearchClear();
+  }
   closeMenu();
   const targetHash = p === 'search' ? '#search' : '#' + p;
   if (location.hash !== targetHash) {
@@ -230,12 +267,14 @@ function go(p, focusHeading = true) {
   }
   render({ focusHeading });
 }
-window.addEventListener('popstate', () => {
+window.addEventListener('popstate', ev => {
   const open = [...document.querySelectorAll('.ov')].pop();
   if (open) {
-    // بازگشت فقط پنجره را می‌بندد؛ صفحه فعلی حفظ می‌شود
+    // بازگشت فقط پنجره را می‌بندد؛ صفحه فعلی بدون افزودن ورودی تکراری تاریخچه حفظ می‌شود
     open.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    try { history.pushState({ page }, '', '#' + page); } catch (_) {}
+    if (location.hash !== '#' + page) {
+      try { history.replaceState({ page }, '', '#' + page); } catch (_) {}
+    }
     return;
   }
   const h = (location.hash || '#dashboard').slice(1);

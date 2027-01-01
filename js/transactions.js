@@ -3,8 +3,8 @@ const Tx = (() => {
   const LABEL = { deposit: 'واریز', withdraw: 'برداشت', transfer: 'انتقال', income: 'درآمد', expense: 'هزینه', installment_in: 'دریافت قسط', installment_out: 'پرداخت قسط', capital_in: 'ورود سرمایه', capital_out: 'خروج سرمایه', recv_in: 'وصول مطالبه', pay_out: 'پرداخت بدهی' };
   const BASIC = ['deposit', 'withdraw', 'transfer', 'income', 'expense'];
   const LINKED = ['installment_in', 'installment_out', 'recv_in', 'pay_out'];
-  const editable = t => BASIC.includes(t.type) && !t.voidedAt && !t.debtOf && !t.prepayOf && !t.goalOf && !t.deletedGoalId;
-  const canVoid = t => !!t && !t.voidedAt && !LINKED.includes(t.type) && !t.debtOf && !t.prepayOf && !t.goalOf && !t.deletedGoalId;
+  const editable = t => BASIC.includes(t.type) && !t.voidedAt && !t.debtOf && !t.prepayOf && !t.goalOf && !t.deletedGoalId && !t.assetOf;
+  const canVoid = t => !!t && !t.voidedAt && !LINKED.includes(t.type) && !t.debtOf && !t.prepayOf && !t.goalOf && !t.deletedGoalId && !t.assetOf;
 
   function check(s, t, selfId) {
     if (!BASIC.includes(t.type)) throw new Error('نوع تراکنش نامعتبر است');
@@ -66,6 +66,18 @@ const Tx = (() => {
     pushAudit(s, 'tx.add', `${clean.type} | ${clean.title} | ${clean.amount}`);
   });
 
+  /* چند تراکنش در یک commit: یا همه ثبت می‌شوند یا هیچ‌کدام */
+  const addMany = list => DB.commitWithLock(s => {
+    if (!Array.isArray(list) || !list.length) throw new Error('تراکنشی برای ثبت نیست');
+    const createdAt = new Date().toISOString();
+    for (const t of list) {
+      const clean = pick(t);
+      try { check(s, clean); } catch (e) { throw new Error('«' + clean.title + '»: ' + e.message); }
+      s.transactions.push({ id: DB.uid(), seq: DB.nextSeq(s), createdAt, ...clean });
+    }
+    pushAudit(s, 'tx.import', list.length + ' تراکنش');
+  });
+
   const update = (id, t) => DB.commitWithLock(s => {
     const old = s.transactions.find(x => x.id === id);
     if (!old) throw new Error('تراکنش یافت نشد');
@@ -100,5 +112,25 @@ const Tx = (() => {
     });
   }
 
-  return { LABEL, BASIC, LINKED, editable, canVoid, cleanTags, add, update, remove, sorted, voidTx };
+  function unvoid(id) {
+    return DB.commitWithLock(s => {
+      const t = s.transactions.find(x => x.id === id);
+      if (!t) throw new Error('تراکنش یافت نشد');
+      if (!t.voidedAt) throw new Error('این تراکنش ابطال نشده است');
+      if (!BASIC.includes(t.type) || t.debtOf || t.prepayOf || t.goalOf || t.deletedGoalId || t.assetOf) {
+        throw new Error('این تراکنش وابسته است و امکان بازگردانی مستقیم ندارد');
+      }
+      Accounts.assertActive(s, t.accountId);
+      if (t.type === 'transfer' && t.toAccountId) Accounts.assertActive(s, t.toAccountId);
+      if (t.ref && s.transactions.some(x => x.id !== id && !x.voidedAt && x.ref === t.ref && x.type === t.type)) {
+        throw new Error('تراکنش فعال دیگری با این شماره پیگیری وجود دارد');
+      }
+      delete t.voidedAt;
+      delete t.voidReason;
+      t.updatedAt = new Date().toISOString();
+      pushAudit(s, 'tx.unvoid', `${t.type} | ${t.title} | ${t.amount}`);
+    });
+  }
+
+  return { LABEL, BASIC, LINKED, editable, canVoid, cleanTags, add, addMany, update, remove, sorted, voidTx, unvoid };
 })();

@@ -52,19 +52,20 @@ const Dash = (() => {
     }
     return monthKeys(n).map(k => byMonth.get(k) || { k, i: 0, e: 0 });
   }
-  /* مقایسه ماه جاری با ماه قبل */
+  /* مقایسه ماه جاری تا امروز با همان تعداد روز از ماه قبل */
   function compare() {
     const today = Calc.todayIso();
     const cur = Calc.monthKey(today), [y, m] = cur.split('/').map(Number);
     const prev = m === 1 ? (y - 1) + '/12' : y + '/' + String(m - 1).padStart(2, '0');
     const c = { i: 0, e: 0 }, p = { i: 0, e: 0 };
+    const day = Number(Calc.isoToJ(today).slice(8)), monthEnd = day === Calc.monthDaysJ(y, m); // روز آخر ماه: کل ماه قبل
     const active = Calc.activeTx(DB.get().transactions);
     for (let idx = 0; idx < active.length; idx++) {
       const t = active[idx];
       if (t.date > today || (t.type !== 'income' && t.type !== 'expense')) continue;
       const k = Calc.monthKey(t.date);
       if (k === cur) { const key = t.type === 'income' ? 'i' : 'e'; c[key] = Calc.safeAdd(c[key], t.amount, 'مقایسه ماه جاری'); }
-      else if (k === prev) { const key = t.type === 'income' ? 'i' : 'e'; p[key] = Calc.safeAdd(p[key], t.amount, 'مقایسه ماه قبل'); }
+      else if (k === prev && (monthEnd || Number(Calc.isoToJ(t.date).slice(8)) <= day)) { const key = t.type === 'income' ? 'i' : 'e'; p[key] = Calc.safeAdd(p[key], t.amount, 'مقایسه ماه قبل'); }
     }
     return { cur: { ...c, n: Calc.safeSubtract(c.i, c.e, 'خالص ماه جاری') }, prev: { ...p, n: Calc.safeSubtract(p.i, p.e, 'خالص ماه قبل') }, prevKey: prev };
   }
@@ -80,27 +81,17 @@ const Dash = (() => {
   }
   function commitments(days = 30) {
     const today = Calc.todayIso(), end = Calc.addDays(today, days), out = [];
-    const add = (date, title, amount, kind, page) => { if (date && date <= end && Number.isSafeInteger(amount) && amount > 0) out.push({ date, title, amount, kind: date < today ? 'معوق · ' + kind : kind, page }); };
-    for (const c of Inst.all()) if (c.direction === 'pay') for (const i of (c.installments || [])) if (!i.cancelled) add(i.due, c.title + ' · قسط ' + i.n, Inst.rem(i), 'قسط', 'installments');
-    for (const d of Debts.all('pay')) add(d.due, d.party, Debts.rem(d), 'بدهی', 'debts');
-    for (const p of (DB.get().planned || [])) if (!p.done && p.kind === 'expense') add(p.date, p.title, p.amount, 'برنامه‌ریزی', 'calendar');
+    const add = (date, title, amount, kind, page, act) => { if (date && date <= end && Number.isSafeInteger(amount) && amount > 0) out.push({ date, title, amount, kind: date < today ? 'معوق · ' + kind : kind, page, ...act }); };
+    for (const c of Inst.all()) if (c.direction === 'pay') for (const i of (c.installments || [])) if (!i.cancelled) add(i.due, c.title + ' · قسط ' + i.n, Inst.rem(i), 'قسط', 'installments', { act: 'pay-inst', id: c.id, n: i.n });
+    for (const d of Debts.all('pay')) add(d.due, d.party, Debts.rem(d), 'بدهی', 'debts', { act: 'pay-debt', id: d.id });
+    for (const p of (DB.get().planned || [])) if (!p.done && p.kind === 'expense') add(p.date, p.title, p.amount, 'برنامه‌ریزی', 'calendar', { act: 'real-plan', id: p.id });
     for (const r of (DB.get().recurring || [])) {
       if (r.kind !== 'expense') continue;
       const day = r.day || (r.nextDate ? Number(Calc.isoToJ(r.nextDate).slice(8)) : 0);
-      for (let d = r.nextDate, k = 0; d && d <= end && k < 600; d = Savings.nextDate(d, r.period, day), k++) add(d, r.title, r.amount, 'تکرارشونده', 'calendar');
+      for (let d = r.nextDate, k = 0; d && d <= end && k < 600; d = Savings.nextDate(d, r.period, day), k++) add(d, r.title, r.amount, 'تکرارشونده', 'recurring', k ? null : { act: 'record-recurring', id: r.id }); // فقط دوره اول قابل ثبت است
     }
     out.sort((a, b) => a.date.localeCompare(b.date));
     return out;
   }
-  function insights(s = stats(), cmp = compare()) {
-    const cats = categorySpend(1), notes = [];
-    if (s.mnet < 0) notes.push({ tone: 'bad', title: 'هزینه‌ها از درآمد ماه بیشتر است', body: 'خالص جریان عملیاتی ماه جاری منفی است؛ هزینه‌های قابل‌کنترل را بررسی کنید.' });
-    if (cmp.prev.e > 0 && cmp.cur.e > cmp.prev.e * 1.2) notes.push({ tone: 'warn', title: 'افزایش هزینه نسبت به ماه قبل', body: 'هزینه ثبت‌شده این ماه بیش از ۲۰٪ نسبت به ماه قبل افزایش یافته است.' });
-    if (cats.length && s.me > 0 && cats[0].value >= s.me * .4) notes.push({ tone: 'info', title: 'تمرکز هزینه در یک دسته', body: 'بیشترین دسته هزینه سهم قابل‌توجهی از مخارج ماه جاری دارد: ' + cats[0].label + '.' });
-    const due = commitments(7);
-    if (due.length) notes.push({ tone: 'warn', title: 'تعهد مالی در هفت روز آینده', body: due.length + ' مورد با مجموع ' + money(Calc.safeSum(due, x => x.amount, 'تعهدات هفت روز')) + ' سررسید می‌شود.' });
-    if (!notes.length) notes.push({ tone: 'ok', title: 'وضعیت مالی بدون هشدار شاخص', body: 'در داده‌های ثبت‌شده فعلاً الگوی هشداردهنده‌ای با قواعد پایه شناسایی نشد.' });
-    return notes;
-  }
-  return { stats, monthly, compare, setRange, getRange, categorySpend, commitments, insights };
+  return { stats, monthly, compare, setRange, getRange, categorySpend, commitments };
 })();

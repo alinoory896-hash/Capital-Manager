@@ -13,6 +13,7 @@ const Savings = (() => {
   };
 
   const addGoal = (title, target, saved, accountId) => DB.commitWithLock(s => {
+    title = String(title || '').slice(0, 120);
     if (!title) throw new Error('عنوان هدف الزامی است');
     pos(target);
     if (!Number.isSafeInteger(saved) || saved < 0) throw new Error('موجودی اولیه نامعتبر است');

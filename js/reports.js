@@ -1,9 +1,11 @@
 /* گزارش‌های مالی: هر گزارش {title, cols, rows, foot} برمی‌گرداند؛ عدد = مبلغ، رشته = متن */
 const Rep = (() => {
-  const LIST = { income: 'گزارش جامع درآمدها', expense: 'گزارش جامع هزینه‌ها', pl: 'گزارش سود و زیان', flow: 'گزارش گردش حساب‌ها', instPaid: 'اقساط پرداخت‌شده', instRem: 'اقساط باقی‌مانده', instLate: 'اقساط معوق', recv: 'گزارش مطالبات', pay: 'گزارش بدهی‌ها', monthly: 'عملکرد ماهانه', yearly: 'عملکرد سالانه', tx: 'تراکنش‌های یک بازه', contract: 'سود و جریمه هر قرارداد', party: 'عملکرد هر طرف قرارداد' };
+  const LIST = { catTrend: 'روند هزینه هر دسته', income: 'گزارش جامع درآمدها', expense: 'گزارش جامع هزینه‌ها', pl: 'گزارش سود و زیان', flow: 'گزارش گردش حساب‌ها', instPaid: 'اقساط پرداخت‌شده', instRem: 'اقساط باقی‌مانده', instLate: 'اقساط معوق', recv: 'گزارش مطالبات', pay: 'گزارش بدهی‌ها', monthly: 'عملکرد ماهانه', yearly: 'عملکرد سالانه', tx: 'تراکنش‌های یک بازه', contract: 'سود و جریمه هر قرارداد', party: 'عملکرد هر طرف قرارداد' };
   const inR = (d, F) => (!F.from || d >= F.from) && (!F.to || d <= F.to);
   const match = (t, F) => inR(t.date, F) && (!F.type || t.type === F.type) && (!F.category || Calc.normText(t.category || '').includes(Calc.normText(F.category))) && (!F.accountId || t.accountId === F.accountId || t.toAccountId === F.accountId) && (!F.party || Calc.normText(t.title || '').includes(Calc.normText(F.party)));
-  const txs = (F, types) => Tx.sorted(false).filter(t => match(t, F) && (!types || types.includes(t.type)));
+  /* بدون «تا تاریخ»، تراکنش آینده مثل داشبورد لحاظ نمی‌شود */
+  const upTo = F => (F.to ? F : { ...F, to: Calc.todayIso() });
+  const txs = (F, types) => Tx.sorted(false).filter(t => match(t, upTo(F)) && (!types || types.includes(t.type)));
   const TXC = ['تاریخ', 'نوع', 'عنوان', 'دسته', 'حساب', 'مبلغ'];
   const txRows = l => l.map(t => [Calc.isoToJ(t.date), Tx.LABEL[t.type], t.title, t.category || '', Accounts.name(t.accountId), t.amount]);
   const sum = (rows, i) => Calc.safeSum(rows, r => r[i], 'جمع گزارش');
@@ -47,10 +49,23 @@ const Rep = (() => {
     return { title: LIST[kind], cols: ['طرف حساب', 'مبلغ کل', kind === 'recv' ? 'دریافت‌شده' : 'پرداخت‌شده', 'مانده', 'سررسید', 'وضعیت'], rows, foot: foot(rows, 6, [1, 2, 3]) };
   }
 
+  /* فیلترهای مؤثر هر گزارش (بازه تاریخ برای همه)؛ بقیه نادیده گرفته و پنهان می‌شوند */
+  const TXF_KEYS = ['category', 'accountId', 'party'], DUE_KEYS = ['party', 'status'];
+  const USES = { income: TXF_KEYS, expense: TXF_KEYS, catTrend: TXF_KEYS, pl: TXF_KEYS, monthly: TXF_KEYS, yearly: TXF_KEYS, tx: ['type', ...TXF_KEYS], flow: ['accountId'], instPaid: DUE_KEYS, instRem: DUE_KEYS, instLate: DUE_KEYS, recv: DUE_KEYS, pay: DUE_KEYS, contract: ['party'], party: ['party'] };
+  const uses = (id, key) => (USES[id] || []).includes(key);
   function run(id, F) {
+    F = { ...F };
+    ['type', 'category', 'accountId', 'party', 'status'].forEach(k => { if (!uses(id, k)) F[k] = ''; });
+    if (F.from && F.to && F.from > F.to) F = { ...F, from: F.to, to: F.from };
     const S = DB.get(), T = LIST[id];
     const active = Calc.activeTx(S.transactions);
     if (id === 'income' || id === 'expense') { const rows = txRows(txs(F, [id])); return { title: T, cols: TXC, rows, foot: foot(rows, 6, [5]) }; }
+    if (id === 'catTrend') {
+      const m = new Map();
+      txs(F, ['expense']).forEach(t => { const k = Calc.isoToJ(t.date).slice(0, 7) + '|' + (t.category || 'بدون دسته'); m.set(k, Calc.safeAdd(m.get(k) || 0, t.amount, 'جمع دسته')); });
+      const rows = [...m].sort((a, b) => b[0].localeCompare(a[0])).map(([k, v]) => [...k.split('|'), v]);
+      return { title: T, cols: ['ماه', 'دسته', 'مبلغ'], rows, foot: foot(rows, 3, [2]) };
+    }
     if (id === 'tx') { const rows = txRows(txs(F)); return { title: T, cols: TXC, rows }; }
     if (id === 'pl') {
       const l = txs(F, ['income', 'expense']), cat = {};
@@ -75,7 +90,7 @@ const Rep = (() => {
     if (id === 'flow') {
       const rows = S.accounts.filter(a => !F.accountId || a.id === F.accountId).map(a => {
         const before = F.from ? Calc.safeAdd(a.opening, Calc.safeSum(active.filter(t => t.date < F.from), t => Accounts.delta(t, a.id), 'گردش قبل از بازه'), 'مانده ابتدای گزارش') : a.opening;
-        const l = active.filter(t => inR(t.date, F)).map(t => Accounts.delta(t, a.id));
+        const l = active.filter(t => inR(t.date, upTo(F))).map(t => Accounts.delta(t, a.id));
         const inn = Calc.safeSum(l.filter(x => x > 0), x => x, 'ورودی حساب در بازه'), out = -Calc.safeSum(l.filter(x => x < 0), x => x, 'خروجی حساب در بازه');
         return [a.name, before, inn, out, Calc.safeSubtract(Calc.safeAdd(before, inn, 'مانده انتهای بازه'), out, 'مانده انتهای بازه')];
       });
@@ -113,5 +128,5 @@ const Rep = (() => {
     r.rows.concat(r.foot ? [r.foot] : []).map(x => '<tr>' + x.map(c => '<td>' + Calc.safeXlsCell(c) + '</td>').join('') + '</tr>').join('') +
     '</table></body></html>';
 
-  return { LIST, run, cell, csv, xls, safeCsvCell };
+  return { uses, LIST, run, cell, csv, xls, safeCsvCell };
 })();

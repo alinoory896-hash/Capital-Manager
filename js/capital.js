@@ -32,15 +32,27 @@ const Capital = (() => {
     });
   }
 
-  function addAsset(title, type, initial, current, date, notes) {
+  function addAsset(title, type, initial, current, date, notes, payAccountId) {
     const cleanTitle = Calc.trimLimit(title, 120);
     if (!cleanTitle) throw new Error('عنوان دارایی الزامی است');
     if (!Object.prototype.hasOwnProperty.call(ATYPES, type)) throw new Error('نوع دارایی نامعتبر است');
     if (date && !Calc.isValidIso(date)) throw new Error('تاریخ دارایی نامعتبر است');
     if (!(Number.isSafeInteger(initial) && initial >= 0) || !(Number.isSafeInteger(current) && current >= 0)) throw new Error('ارزش‌ها نامعتبر است');
     const assetDate = date || Calc.todayIso();
-    return DB.commitWithLock(s => s.assets.push({
-      id: DB.uid(),
+    if (payAccountId) {
+      if (type === 'cash' || type === 'bank') throw new Error('پول نقد و موجودی بانکی را با «انتقال» بین حساب‌ها جابه‌جا کنید');
+      if (initial <= 0) throw new Error('برای برداشت از حساب، ارزش اولیه (مبلغ خرید) باید بیشتر از صفر باشد');
+      if (assetDate > Calc.todayIso()) throw new Error('تاریخ خرید نمی‌تواند در آینده باشد');
+      if (!current) current = initial;
+    }
+    const assetId = DB.uid();
+    return DB.commitWithLock(s => {
+      if (payAccountId) {
+        Accounts.assertActive(s, payAccountId);
+        s.transactions.push({ id: DB.uid(), seq: DB.nextSeq(s), createdAt: new Date().toISOString(), type: 'withdraw', title: Calc.trimLimit('خرید دارایی: ' + cleanTitle, 160), amount: initial, date: assetDate, accountId: payAccountId, category: 'خرید دارایی', ref: '', assetOf: assetId });
+      }
+      s.assets.push({
+      id: assetId,
       title: cleanTitle,
       type,
       initial,
@@ -48,8 +60,12 @@ const Capital = (() => {
       date: assetDate,
       history: [{ date: assetDate, value: current }],
       notes: Calc.trimLimit(notes || '', 300)
-    }) && (!DB.pushAudit || (DB.pushAudit(s, 'asset_add', cleanTitle + ' (' + current + ')'), true)));
+      });
+      if (DB.pushAudit) DB.pushAudit(s, 'asset_add', cleanTitle + ' (' + current + ')');
+    });
   }
+
+  const purchaseOf = id => DB.get().transactions.find(t => t.assetOf === id && !t.voidedAt) || null;
 
   const setValue = (id, v, atDate) => DB.commitWithLock(s => {
     if (!(Number.isSafeInteger(v) && v >= 0)) throw new Error('ارزش نامعتبر است');
@@ -84,7 +100,7 @@ const Capital = (() => {
     return a.current || 0;
   }
 
-  const removeAsset = id => DB.commitWithLock(s => { const a = s.assets.find(x => x.id === id); s.assets = s.assets.filter(x => x.id !== id); if (a && DB.pushAudit) DB.pushAudit(s, 'asset_del', a.title); });
+  const removeAsset = (id, refund) => DB.commitWithLock(s => { const a = s.assets.find(x => x.id === id); s.assets = s.assets.filter(x => x.id !== id); if (refund) s.transactions.forEach(t => { if (t.assetOf === id && !t.voidedAt) { t.voidedAt = Calc.todayIso(); t.voidReason = 'خرید دارایی اشتباه ثبت شده بود'; } }); if (a && DB.pushAudit) DB.pushAudit(s, 'asset_del', a.title); });
   const pl = a => Calc.safeSubtract(a.current, a.initial, 'سود و زیان دارایی'); // سود و زیان مستقل از جریان نقدی
 
   function summary(asOf = Calc.todayIso()) {
@@ -141,5 +157,5 @@ const Capital = (() => {
     };
   }
 
-  return { CAP, ATYPES, record, addAsset, setValue, removeAsset, assetValueAt, pl, summary };
+  return { CAP, ATYPES, record, addAsset, purchaseOf, setValue, removeAsset, assetValueAt, pl, summary };
 })();
