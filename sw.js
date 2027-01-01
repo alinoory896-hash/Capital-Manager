@@ -1,6 +1,6 @@
-/* Service Worker نسخه‌دار v67.1.2: HTML و دارایی‌ها cache-first از همان نسخه */
+/* Service Worker نسخه‌دار v68.0.1: HTML و دارایی‌ها cache-first از همان نسخه */
 const CACHE_PREFIX = 'capital-manager-';
-const CACHE = CACHE_PREFIX + 'v67.1.2';
+const CACHE = CACHE_PREFIX + 'v68.4.0';
 const ASSETS = [
   './index.html',
   './manifest.json',
@@ -11,10 +11,10 @@ const ASSETS = [
   './css/style.css',
   './css/material3.css',
   './css/fonts.css',
-  './fonts/Vazirmatn-Regular.woff2',
-  './fonts/Vazirmatn-Bold.woff2',
+  './fonts/Vazirmatn-Variable.woff2',
   './js/calculations.js',
   './js/storage-idb.js',
+  './js/vault.js',
   './js/database.js',
   './js/accounts.js',
   './js/transactions.js',
@@ -35,7 +35,8 @@ const ASSETS = [
   './js/views.js',
   './js/actions.js',
   './js/boot.js',
-  './js/polish.js'
+  './js/polish.js',
+  './js/pull-refresh.js'
 ];
 
 self.addEventListener('install', event => {

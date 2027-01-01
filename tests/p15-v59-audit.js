@@ -28,7 +28,7 @@ function makeSandbox() {
     Blob: class Blob {}
   };
   vm.createContext(sandbox);
-  ['js/calculations.js', 'js/database.js', 'js/accounts.js', 'js/capital.js', 'js/savings.js'].forEach(f =>
+  ['js/calculations.js', 'js/vault.js', 'js/database.js', 'js/accounts.js', 'js/capital.js', 'js/savings.js'].forEach(f =>
     vm.runInContext(read(f), sandbox, { filename: f })
   );
   return vm.runInContext('({ DB, Calc, Accounts, Capital, Savings })', sandbox);
@@ -81,7 +81,7 @@ test('سند نقشه راه معماری و نصب axe-core در CI موجود 
 });
 
 test('نسخه sw.js برابر v65 است', () => {
-  assert.ok(read('sw.js').includes("CACHE_PREFIX + 'v67.1.2'"));
+  assert.ok(read('sw.js').includes("CACHE_PREFIX + 'v68.4.0'"));
 });
 
 console.log(`\nنتیجه p15-v65-audit: ${pass} موفق، ${fail} ناموفق`);

@@ -60,9 +60,9 @@ test('P24-8: all current screens and responsive navigation remain present', () =
   assert.match(html, /id="nav"/);
 });
 test('P24-9: service worker precaches the new stylesheet and release versions agree', () => {
-  assert.match(sw, /CACHE_PREFIX \+ 'v67\.1\.2'/);
+  assert.match(sw, /CACHE_PREFIX \+ 'v68\.4\.0'/);
   assert.match(sw, /'\.\/css\/material3\.css'/);
-  assert.equal(pkg.version, '67.1.2');
+  assert.equal(pkg.version, '68.4.0');
 });
 test('P24-10: privacy control no longer falls back to emoji glyphs', () => {
   assert.doesNotMatch(boot, /🙈|👁/);

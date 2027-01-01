@@ -38,7 +38,7 @@ function makeEnv(storeInit = {}) {
   ctx.window = ctx;
   vm.createContext(ctx);
   const files = [
-    'js/calculations.js', 'js/database.js', 'js/accounts.js', 'js/transactions.js',
+    'js/calculations.js', 'js/vault.js', 'js/database.js', 'js/accounts.js', 'js/transactions.js',
     'js/installments.js', 'js/debts.js', 'js/capital.js', 'js/reports.js',
     'js/calendar.js', 'js/notifications.js', 'js/categories.js', 'js/search.js',
     'js/charts.js', 'js/dashboard.js', 'js/backup.js'
@@ -137,7 +137,7 @@ async function test(name, fn) {
     const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
     assert.match(sw, /SKIP_WAITING/);
     assert.match(sw, /skipWaiting\s*\(/);
-    assert.match(sw, /'v67.1.2'/);
+    assert.match(sw, /'v68.4.0'/);
   });
 
   await test('P5-5: app.js restoreFile باید قبل از file.text() اندازه را چک کند و فایل را فقط یک‌بار بخواند', async () => {

@@ -54,7 +54,7 @@ function makeEnv(options = {}) {
     localStorage, navigator, window: { addEventListener() {} }
   };
   vm.createContext(sandbox);
-  for (const file of ['js/calculations.js', 'js/storage-idb.js', 'js/database.js', 'js/backup.js']) {
+  for (const file of ['js/calculations.js', 'js/storage-idb.js', 'js/vault.js', 'js/database.js', 'js/backup.js']) {
     vm.runInContext(read(file), sandbox, { filename: file });
   }
   const modules = vm.runInContext('({ DB, Vault, IDBStore, Backup })', sandbox);
@@ -331,6 +331,6 @@ async function prepareFinancialData(env) {
     assert.equal(env.DB.get().accounts[0].id, 'keep1');
   });
 
-  console.log(`\nنتیجه P25 v67.1.2 hardening: ${passed}/18 موفق، ${failed} ناموفق`);
+  console.log(`\nنتیجه P25 v68.4.0 hardening: ${passed}/18 موفق، ${failed} ناموفق`);
   if (failed) process.exit(1);
 })();

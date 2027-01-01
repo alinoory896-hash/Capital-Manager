@@ -16,7 +16,7 @@ global.localStorage = {
   setItem(k, v) { this._d.set(String(k), String(v)); },
   removeItem(k) { this._d.delete(String(k)); }
 };
-const src = ['calculations', 'database', 'accounts', 'transactions', 'installments', 'debts', 'capital', 'reports', 'calendar', 'notifications', 'categories', 'search', 'charts', 'ui', 'dashboard', 'backup']
+const src = ['calculations', 'vault', 'database', 'accounts', 'transactions', 'installments', 'debts', 'capital', 'reports', 'calendar', 'notifications', 'categories', 'search', 'charts', 'ui', 'dashboard', 'backup']
   .map(f => read('js/' + f + '.js')).join('\n');
 eval(src + ';Object.assign(global,{UI,Calc,DB,Accounts,Tx,Inst,Debts,Capital,Rep,Cal,Notif,Cats,Search,Charts,Dash,Backup});');
 

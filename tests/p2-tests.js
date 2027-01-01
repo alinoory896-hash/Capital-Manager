@@ -38,7 +38,7 @@ test('همه دارایی‌های پیش‌بارگذاری‌شده Service Wo
   assets.forEach(asset => assert.ok(fs.existsSync(path.join(root, asset)), 'دارایی مفقود: ' + asset));
 });
 test('Service Worker نسخه cache را مشخص می‌کند و نصب را بدون skipWaiting انجام می‌دهد', () => {
-  assert.match(swSource, /CACHE_PREFIX \+ 'v67.1.2'/);
+  assert.match(swSource, /CACHE_PREFIX \+ 'v68.4.0'/);
   assert.match(swSource, /cache\.addAll\([\s\S]*ASSETS[\s\S]*cache: 'reload'/);
   const installBlock = swSource.match(/addEventListener\('install'[\s\S]*?\}\);/);
   assert.ok(installBlock && !/skipWaiting\s*\(/.test(installBlock[0]));

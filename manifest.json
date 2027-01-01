@@ -4,8 +4,8 @@
   "description": "نرم‌افزار مدیریت مالی با تقویم شمسی، اقساط و گزارش‌ها — آفلاین",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#FAF8FF",
-  "theme_color": "#FAF8FF",
+  "background_color": "#F7F8FC",
+  "theme_color": "#F7F8FC",
   "lang": "fa",
   "dir": "rtl",
   "icons": [

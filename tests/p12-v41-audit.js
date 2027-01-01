@@ -27,7 +27,7 @@ function makeSandbox() {
     Blob: class Blob {}
   };
   vm.createContext(sandbox);
-  ['js/calculations.js', 'js/database.js', 'js/accounts.js', 'js/transactions.js', 'js/installments.js', 'js/debts.js', 'js/capital.js', 'js/categories.js', 'js/backup.js', 'js/reports.js', 'js/dashboard.js'].forEach(f => {
+  ['js/calculations.js', 'js/vault.js', 'js/database.js', 'js/accounts.js', 'js/transactions.js', 'js/installments.js', 'js/debts.js', 'js/capital.js', 'js/categories.js', 'js/backup.js', 'js/reports.js', 'js/dashboard.js'].forEach(f => {
     vm.runInContext(read(f), sandbox, { filename: f });
   });
   return vm.runInContext("({ DB, Calc, Accounts, Tx, Inst, Debts, Capital, Cats, Backup, Rep, Dash })", sandbox);
@@ -85,8 +85,8 @@ function makeSandbox() {
 
   await test('V41-5: دسته‌بندی تکراری با حروف عربی/فارسی مسدود می‌شود', () => {
     const sb = makeSandbox();
-    sb.Cats.add('expense', 'خوراک');
-    assert.throws(() => sb.Cats.add('expense', 'خوراك'), /قبلاً وجود دارد/);
+    sb.Cats.add('expense', 'پوشاک');
+    assert.throws(() => sb.Cats.add('expense', 'پوشاك'), /قبلاً وجود دارد/);
   });
 
   await test('V41-6: Backup SHA-256 checksum داده سالم را تأیید و داده دستکاری‌شده را رد می‌کند', async () => {
@@ -99,8 +99,8 @@ function makeSandbox() {
     assert.strictEqual(await sb.Backup.verifyChecksumAsync(tampered), false);
   });
 
-  await test('V41-7: sw.js نسخه v67.1.2 است و همه جداول اصلی views.js دارای thead/tbody هستند', () => {
-    assert.match(read('sw.js'), /CACHE_PREFIX \+ 'v67.1.2'/);
+  await test('V41-7: sw.js نسخه v68.4.0 است و همه جداول اصلی views.js دارای thead/tbody هستند', () => {
+    assert.match(read('sw.js'), /CACHE_PREFIX \+ 'v68.4.0'/);
     const views = read('js/views.js');
     assert.match(views, /<table><thead>/);
     assert.match(views, /<\/tbody><\/table>/);

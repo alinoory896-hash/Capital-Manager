@@ -1,4 +1,4 @@
-# Capital Manager v67.1.2 — Pre-release
+# Capital Manager v68.4.0 — Pre-release
 
 نرم‌افزار آفلاین مدیریت مالی شخصی و کسب‌وکار با HTML، CSS و JavaScript خالص؛ رابط فارسی و راست‌به‌چپ، بدون فریم‌ورک یا وابستگی زمان اجرا.
 
@@ -40,7 +40,7 @@ node tests/serve.js
 ## امنیت
 
 - PIN فقط UI را قفل می‌کند و داده را رمزنگاری نمی‌کند.
-- Vault و پشتیبان رمزگذاری‌شده از Web Crypto API، AES-GCM-256 و PBKDF2-SHA256 استفاده می‌کنند؛ مسیر فعلی تولید کلید 310,000 تکرار، salt تصادفی 16-byte و IV تصادفی 12-byte دارد.
+- Vault و پشتیبان رمزگذاری‌شده از Web Crypto API، AES-GCM-256 و PBKDF2-SHA256 استفاده می‌کنند؛ مسیر فعلی تولید کلید 600,000 تکرار، salt تصادفی 16-byte و IV تصادفی 12-byte دارد.
 - فایل پشتیبان باید هم از نظر checksum/ساختار و هم از نظر invariantهای دامنه اعتبارسنجی شود؛ checksum به‌تنهایی اصالت نویسنده یا اعتبار منطقی داده را ثابت نمی‌کند.
 - رمزنگاری سمت کاربر در برابر دسترسی کامل کاربر محلی دارای DevTools یا کد مخرب same-origin تضمین مطلق ایجاد نمی‌کند.
 - `_headers` فقط روی میزبان‌هایی اعمال می‌شود که آن قالب را پشتیبانی می‌کنند. CSP و هدرهای HTTP نهایی باید روی میزبان انتشار نیز بررسی شوند.
@@ -52,7 +52,7 @@ node tests/serve.js
 ```bash
 npm run check        # syntax check بازگشتی همه .js/.mjs/.cjsها
 npm run lint         # قواعد invariant داخلی
-npm test             # 26 مجموعه Regression Node
+npm test             # 27 مجموعه Regression Node
 npm run test:bench   # Benchmark چندمقیاسی 100 تا 100,000 تراکنش، سه اجرا در هر مقیاس
 npm run test:security # npm audit (نیازمند lockfile معتبر)
 npm run test:e2e     # Playwright: Chromium، Firefox و WebKit
@@ -89,15 +89,43 @@ npm run test:e2e
 - `js/calculations.js` — تاریخ شمسی، فرمت و محاسبات امن مالی.
 - `js/accounts.js`, `transactions.js`, `installments.js`, `debts.js`, `capital.js`, `reports.js`, `dashboard.js` — دامنه مالی و گزارش‌ها.
 - `js/views.js`, `js/actions.js`, `js/ui.js`, `js/app.js`, `js/boot.js` — UI، actionها و راه‌اندازی.
-- `css/material3.css` — سیستم توکن Material 3 و پوسته‌ها؛ `docs/DESIGN-SYSTEM-M3.md` مرجع طراحی است. در این بسته، فایل‌های باینری فونت توزیع نمی‌شوند و فونت نصب‌شده سیستم با fallback مرورگر استفاده می‌شود.
+- `css/material3.css` — سیستم توکن Material 3 و پوسته‌ها؛ `docs/DESIGN-SYSTEM-M3.md` مرجع طراحی است. در این بسته، فونت Vazirmatn همراه بسته (پوشه fonts) توزیع می‌شود.
 - `js/backup.js` — خروجی، رمزنگاری و بازیابی پشتیبان.
 - `tests/` — تست‌های رگرسیون، اسکن syntax و benchmark؛ `tests/e2e/` — آزمون‌های Playwright.
 - `REMEDIATION-*.md`, `*_REMEDIATION.md`, `*_VALIDATION.md`, `*_REPORT.md` — گزارش‌های اصلاح نسخه 66.0.0.
 
 ## نسخه و وضعیت تأیید
 
-- نسخه برنامه: `67.1.2`.
-- نسخه Cache Service Worker: `v67.1.2`.
-- تست‌های اجراشده در محیط Node 22.16: Syntax Check بازگشتی، Lint داخلی، 26/26 مجموعه تست Node و Benchmark چندمقیاسی 100 تا 100,000.
+- نسخه برنامه: `68.4.0`.
+- نسخه Cache Service Worker: `v68.4.0`.
+- تست‌های اجراشده در محیط Node 22.16: Syntax Check بازگشتی، Lint داخلی، 27/27 مجموعه تست Node و Benchmark چندمقیاسی 100 تا 100,000.
 - تست native browser، Playwright/axe، Firefox/WebKit، screen reader، quota واقعی، Service Worker lifecycle و Security Composition Analysis در این محیط تأیید نشدند.
 - این نسخه به‌صورت Pre-release بسته‌بندی شده است؛ این تصمیم به معنی وجود باگ قطعی High در منطق مالی نیست، بلکه بیانگر محدودیت‌های اثبات محیطی و supply-chain است.
+
+## هدرهای امنیتی در سرورهای مختلف
+
+فایل `_headers` به‌صورت پیش‌فرض برای **Netlify / Cloudflare Pages** تنظیم شده است. اگر پروژه را روی سرورهای دیگر مستقر می‌کنید، معادل زیر را اعمال کنید:
+
+### Nginx
+```nginx
+add_header X-Content-Type-Options "nosniff" always;
+add_header X-Frame-Options "DENY" always;
+add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'" always;
+```
+
+### Apache (`.htaccess`)
+```apache
+Header always set X-Content-Type-Options "nosniff"
+Header always set X-Frame-Options "DENY"
+Header always set Referrer-Policy "strict-origin-when-cross-origin"
+Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
+```
+
+## امکانات تازه (67.9 تا 67.15)
+
+- `Ctrl+K` جستجو و دستورهای سریع، `?` راهنمای میانبرها.
+- زبانه‌های تنظیمات، اندازه متن، ذخیره مستقیم پشتیبان.
+- پیش‌نمایش اقساط.

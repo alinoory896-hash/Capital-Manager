@@ -2,7 +2,7 @@
 global.localStorage = { _d: {}, getItem(k) { return Object.prototype.hasOwnProperty.call(this._d, k) ? this._d[k] : null; }, setItem(k, v) { this._d[k] = String(v); }, removeItem(k) { delete this._d[k]; } };
 const fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..');
-const src = ['calculations', 'database', 'accounts', 'transactions', 'installments', 'debts', 'capital', 'categories', 'calendar', 'notifications', 'reports', 'search', 'charts', 'ui', 'dashboard', 'backup']
+const src = ['calculations', 'vault', 'database', 'accounts', 'transactions', 'installments', 'debts', 'capital', 'categories', 'calendar', 'notifications', 'reports', 'search', 'charts', 'ui', 'dashboard', 'backup']
   .map(f => fs.readFileSync(path.join(root, 'js', f + '.js'), 'utf8')).join('\n');
 eval(src + ';Object.assign(global,{UI,Calc,DB,Accounts,Tx,Inst,Debts,Capital,Cats,Cal,Notif,Rep,Search,Charts,Dash,Backup});');
 

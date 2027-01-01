@@ -10,6 +10,7 @@ const suites = [
   'p6-ui-ux.js',
   'p7-final-audit.js',
   'p8-features.js',
+  'p28-v675-features.js',
   'p9-v25-audit.js',
   'p10-idb-storage.js',
   'p11-fixes.js',
@@ -29,7 +30,7 @@ const suites = [
   'p25-v652-hardening.js',
   'p26-wipe-regression.js',
   'p28-audit-v66-remaining.js',
-  'p27-remediation-regression.js'
+  'p27-remediation-regression.js', 'p29-audit-fixes.js', 'p30-behavioral-audit.js', 'p31-phase1.js', 'p32-phase2.js', 'p33-phase3.js', 'p34-phase4.js'
 ];
 
 let failed = 0;

@@ -14,6 +14,6 @@ assert.match(actions, /const sensitiveKeys = getVaultKeys\(\)/);
 assert.doesNotMatch(actions, /\bVAULT_KEYS\b/, 'undefined VAULT_KEYS identifier must not be used');
 assert.match(actions, /await DB\.replace\(DB\.empty\(\)\)/);
 assert.match(actions, /'wipe':\s*\(\)\s*=>\s*safe\(async\s*\(\)\s*=>\s*wipe\(\)\)/);
-assert.equal(pkg.version, '67.1.2');
-assert.match(sw, /v67\.1\.2/);
+assert.equal(pkg.version, '68.4.0');
+assert.match(sw, /v68\.4\.0/);
 console.log('P26 wipe regression: 8/8 checks passed');

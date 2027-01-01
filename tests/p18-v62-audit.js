@@ -13,7 +13,7 @@ function test(name, fn) {
 }
 
 test('database.js flushIDB و rollback تأییدشده و fail-closed در Vault را دارد', () => {
-  const db = read('js/database.js');
+  const db = (read('js/vault.js') + read('js/database.js'));
   const boot = read('js/boot.js');
   assert.ok(db.includes('flushIDB:'));
   assert.ok(db.includes('function withVaultLock(fn)'));
@@ -30,9 +30,9 @@ test('views.js بنر یادآوری پشتیبان‌گیری ۱۴ روزه و 
   assert.ok(views.includes('data-action="print"'));
 });
 
-test('نسخه sw.js برابر v67.1.2 و package.json برابر 67.1.2 است', () => {
-  assert.ok(read('sw.js').includes("CACHE_PREFIX + 'v67.1.2'"));
-  assert.ok(read('package.json').includes('"version": "67.1.2"'));
+test('نسخه sw.js برابر v68.4.0 و package.json برابر 68.4.0 است', () => {
+  assert.ok(read('sw.js').includes("CACHE_PREFIX + 'v68.4.0'"));
+  assert.ok(read('package.json').includes('"version": "68.4.0"'));
 });
 
 console.log(`\nنتیجه p18-v65-audit: ${pass} موفق، ${fail} ناموفق`);

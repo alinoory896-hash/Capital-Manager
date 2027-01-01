@@ -24,9 +24,9 @@ test('views.js کارت مقایسه سالانه و نمایش برچسب تر�
   assert.ok(views.includes('برچسب‌ها'));
 });
 
-test('نسخه sw.js برابر v67.1.2 و package.json برابر 67.1.2 است', () => {
-  assert.ok(read('sw.js').includes("CACHE_PREFIX + 'v67.1.2'"));
-  assert.ok(read('package.json').includes('"version": "67.1.2"'));
+test('نسخه sw.js برابر v68.4.0 و package.json برابر 68.4.0 است', () => {
+  assert.ok(read('sw.js').includes("CACHE_PREFIX + 'v68.4.0'"));
+  assert.ok(read('package.json').includes('"version": "68.4.0"'));
 });
 
 console.log(`\nنتیجه p19-v65-audit: ${pass} موفق، ${fail} ناموفق`);

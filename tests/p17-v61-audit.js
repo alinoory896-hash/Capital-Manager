@@ -34,9 +34,9 @@ const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
     assert.ok(views.includes('Charts.line(a.history.map'));
   });
 
-  await test('نسخه sw.js برابر v67.1.2 و package.json برابر 67.1.2 است', () => {
-    assert.ok(read('sw.js').includes("CACHE_PREFIX + 'v67.1.2'"));
-    assert.ok(read('package.json').includes('"version": "67.1.2"'));
+  await test('نسخه sw.js برابر v68.4.0 و package.json برابر 68.4.0 است', () => {
+    assert.ok(read('sw.js').includes("CACHE_PREFIX + 'v68.4.0'"));
+    assert.ok(read('package.json').includes('"version": "68.4.0"'));
   });
 
   console.log(`\nنتیجه p17-v65-audit: ${pass} موفق، ${fail} ناموفق`);

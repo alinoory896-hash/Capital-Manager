@@ -1,10 +1,10 @@
-/* رگرسیون موارد باقی‌مانده ممیزی v67.1.2 */
+/* رگرسیون موارد باقی‌مانده ممیزی v67.6.0 */
 const assert = require('assert'), fs = require('fs'), path = require('path');
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const checks = {
   'نسخه داخل برنامه با package.json یکی است': () => assert.ok(read('js/app.js').includes("APP_VERSION = '" + JSON.parse(read('package.json')).version + "'")),
   'F-01 ثبت واقعی تاریخ می‌گیرد و به Cal.realize می‌دهد': () => { assert.match(read('js/actions.js'), /Cal\.realize\(el\.dataset\.id, r\.acc, Calc\.jToIso\(r\.d\)\)/); assert.match(read('js/calendar.js'), /date > Calc\.todayIso\(\)\) throw/); },
-  'F-06 بازگشت فقط پنجره را می‌بندد': () => assert.match(read('js/app.js'), /history\.pushState\(\{ page \}[\s\S]{0,60}return;/),
+  'F-06 بازگشت فقط پنجره را می‌بندد': () => assert.match(read('js/app.js'), /history\.(?:pushState|replaceState)\(\{ page \}[\s\S]{0,120}return;/),
   'F-09 خانه خالی در نمای کارتی': () => assert.match(read('css/material3.css'), /\.rt td:empty\{display:none\}/),
   'S-01 مبلغ در خطا و تأیید مخفی می‌شود': () => { assert.ok(!read('js/accounts.js').includes('Calc.fmt(bal)')); assert.ok(!read('js/actions.js').includes('${Calc.fmt(t.amount)}')); },
   'S-03 پیشنهاد رمزنگاری پس از پین': () => assert.match(read('js/actions.js'), /await ACTIONS\['vault-toggle'\]\(\)/),

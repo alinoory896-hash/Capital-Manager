@@ -31,7 +31,7 @@ function makeSandbox() {
     getLastCsv: () => lastCsv
   };
   vm.createContext(sandbox);
-  for (const f of ['js/calculations.js', 'js/database.js', 'js/accounts.js', 'js/transactions.js', 'js/installments.js', 'js/debts.js', 'js/capital.js', 'js/savings.js', 'js/search.js', 'js/backup.js']) {
+  for (const f of ['js/calculations.js', 'js/vault.js', 'js/database.js', 'js/accounts.js', 'js/transactions.js', 'js/installments.js', 'js/debts.js', 'js/capital.js', 'js/savings.js', 'js/search.js', 'js/backup.js']) {
     vm.runInContext(read(f), sandbox, { filename: f });
   }
   return vm.runInContext('({ DB, Calc, Accounts, Tx, Search, Backup, getLastCsv })', sandbox);
@@ -74,7 +74,7 @@ async function test(name, fn) {
   });
 
   await test('database.js فاقد catch (_) {} خاموش هستند', () => {
-    for (const f of ['js/database.js']) {
+    for (const f of ['js/vault.js', 'js/database.js']) {
       const src = read(f);
       assert.ok(!/catch\s*\(_\)\s*\{\s*\}/.test(src), `${f} هنوز catch خاموش دارد`);
     }
@@ -89,9 +89,9 @@ async function test(name, fn) {
   });
 
 
-  await test('نسخه sw.js برابر v67.1.2 و package.json برابر 67.1.2 است', () => {
-    assert.ok(read('sw.js').includes("CACHE_PREFIX + 'v67.1.2'"));
-    assert.ok(read('package.json').includes('"version": "67.1.2"'));
+  await test('نسخه sw.js برابر v68.4.0 و package.json برابر 68.4.0 است', () => {
+    assert.ok(read('sw.js').includes("CACHE_PREFIX + 'v68.4.0'"));
+    assert.ok(read('package.json').includes('"version": "68.4.0"'));
   });
 
   console.log(`\nنتیجه p21-v65-audit: ${pass} موفق، ${fail} ناموفق`);

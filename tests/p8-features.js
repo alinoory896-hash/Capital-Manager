@@ -52,6 +52,7 @@ function makeSandbox() {
   };
   vm.createContext(ctx);
   vm.runInContext(read('js/calculations.js'), ctx, { filename: 'js/calculations.js' });
+  vm.runInContext(read('js/vault.js'), ctx);
   vm.runInContext(read('js/database.js'), ctx, { filename: 'js/database.js' });
   return ctx;
 }
@@ -60,7 +61,7 @@ const ctx = makeSandbox();
 const DB = vm.runInContext('DB', ctx);
 const Calc = vm.runInContext('Calc', ctx);
 const appSrc = read('js/app.js');
-const dbSrc = read('js/database.js');
+const dbSrc = (read('js/vault.js') + read('js/database.js'));
 const cssSrc = read('css/style.css');
 const swSrc = read('sw.js');
 
@@ -130,7 +131,7 @@ test('P8-5: کنترل‌های بودجه، دوره‌ای، هدف پس‌ا�
   assert.match(appSrc, /data-action="copy-debt"/);
   assert.match(appSrc, /data-action="record-recurring"/);
   assert.match(appSrc, /data-action="topup-goal"/);
-  assert.match(appSrc, /data-submit="set-budget"/);
+  assert.match(appSrc, /data-submit="save-budget"/);
   assert.match(appSrc, /data-submit="add-recurring"/);
   assert.match(appSrc, /data-submit="add-goal"/);
 });
@@ -147,8 +148,8 @@ test('P8-6: فیلتر حساب، مرتب‌سازی، انتخابگر شمس�
 });
 
 test('P8-7: نسخه sw.js برابر v65 است و CSS جدید اضافه شده', () => {
-  assert.match(swSrc, /Service Worker نسخه‌دار v67/);
-  assert.match(swSrc, /CACHE_PREFIX \+ 'v67.1.2'/);
+  assert.match(swSrc, /Service Worker نسخه‌دار v68/);
+  assert.match(swSrc, /CACHE_PREFIX \+ 'v68.4.0'/);
   assert.match(cssSrc, /\.budget-progress/);
   assert.match(cssSrc, /\.goal-item/);
   assert.match(cssSrc, /\.rec-item/);
@@ -162,7 +163,7 @@ test('P8-8: عدم وجود inline style و eval در تغییرات جدید', 
 
 test('P8-9: .sr-only در CSS تعریف شده و limit دارای data-kind="money" و pct بدون سرریز ضرب است', () => {
   assert.match(cssSrc, /\.sr-only\{position:absolute/);
-  assert.match(appSrc, /name="limit" data-kind="money"/);
+  assert.match(appSrc, /name="amount" data-kind="money"/);
   assert.ok(!appSrc.includes('(used * 100) / limit'), 'ضرب used * 100 نباید باقی بماند');
   assert.ok(!appSrc.includes('(g.saved * 100) / g.target'), 'ضرب g.saved * 100 نباید باقی بماند');
 });
@@ -245,8 +246,8 @@ test('P8-15: ایجاد هدف با موجودی اولیه > ۰ نیازمند 
 
 test('P8-16: عملیات بودجه، دوره‌ای و اهداف پس‌انداز در audit ثبت می‌شوند', () => {
   assert.match((appSrc + read('js/savings.js')), /function pushAudit\(/);
-  assert.match((appSrc + read('js/savings.js')), /pushAudit\(s, 'budget_set'/);
-  assert.match((appSrc + read('js/savings.js')), /pushAudit\(s, 'budget_del'/);
+  assert.match(read('js/categories.js'), /pushAudit\(s, 'budget_set'/);
+  assert.match(read('js/categories.js'), /pushAudit\(s, 'budget_del'/);
   assert.match((appSrc + read('js/savings.js')), /pushAudit\(s, 'recurring_record'/);
   assert.match((appSrc + read('js/savings.js')), /pushAudit\(s, 'goal_add'/);
   assert.match((appSrc + read('js/savings.js')), /pushAudit\(s, 'goal_del'/);

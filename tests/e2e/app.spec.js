@@ -7,12 +7,20 @@ const AxeBuilder = require('@axe-core/playwright').default;
 
 const URL = '/index.html';
 
+/* در موبایل پیوندهای منو داخل کشوی کناری‌اند؛ اول کشو باز می‌شود */
+async function nav(page, id) {
+  await expect(page.locator('#view h1.pt')).toBeVisible();
+  const size = page.viewportSize();
+  if (size && size.width < 768) await page.locator('[data-action="menu"]:visible').first().click();
+  await page.click(`#nav a[data-id="${id}"]`);
+}
+
 test('حساب، ثبت هزینه، ابطال نرم تراکنش و ممیزی axe', async ({ page }) => {
   await page.goto(URL);
   await expect(page.locator('h1.pt')).toContainText('داشبورد');
 
   // ساخت حساب
-  await page.click('a[data-id="accounts"]');
+  await nav(page, 'accounts');
   await page.fill('form[data-submit="add-acc"] input[name="name"]', 'بانک تست');
   await page.fill('form[data-submit="add-acc"] input[name="opening"]', '1000000');
   await page.click('form[data-submit="add-acc"] button[type="submit"]');
@@ -24,7 +32,7 @@ test('حساب، ثبت هزینه، ابطال نرم تراکنش و ممیز�
   await page.fill('.ov form input[name="title"]', 'خرید آزمایشی');
   await page.fill('.ov form input[name="amount"]', '200000');
   await page.click('.ov form button[type="submit"]');
-  await page.click('a[data-id="transactions"]');
+  await nav(page, 'transactions');
   await expect(page.locator('#view')).toContainText('۲۰۰٬۰۰۰');
 
   // بازکردن ردیف کشویی و حذف نرم تراکنش
@@ -45,19 +53,19 @@ test('همگام‌سازی دو تب: مشاهده تغییر مالی ثبت�
   await p1.goto(URL);
   await p2.goto(URL);
 
-  await p1.click('a[data-id="accounts"]');
+  await nav(p1, 'accounts');
   await p1.fill('form[data-submit="add-acc"] input[name="name"]', 'حساب تب اول');
   await p1.click('form[data-submit="add-acc"] button[type="submit"]');
   await expect(p1.locator('table')).toContainText('حساب تب اول');
 
-  await p2.click('a[data-id="accounts"]');
+  await nav(p2, 'accounts');
   await expect(p2.locator('table')).toContainText('حساب تب اول');
   await ctx.close();
 });
 
 test('تم High Contrast، تفکیک PIN/Vault و ممیزی پایه axe', async ({ page }) => {
   await page.goto(URL);
-  await page.click('a[data-id="settings"]');
+  await nav(page, 'settings');
   await expect(page.locator('#view')).toContainText('قفل پین (فقط UI)');
   await expect(page.locator('#view')).toContainText('رمزنگاری داده‌ها (Vault)');
   const hcBtn = page.locator('button[data-action="toggle-hc"]');
@@ -70,11 +78,13 @@ test('تم High Contrast، تفکیک PIN/Vault و ممیزی پایه axe', asy
 
 test('Backup/Restore: فایل Strict با تم HC بازیابی می‌شود و داده مالی حفظ می‌ماند', async ({ page }) => {
   await page.goto(URL);
-  await page.click('a[data-id="accounts"]');
+  await nav(page, 'accounts');
   await page.fill('form[data-submit="add-acc"] input[name="name"]', 'حساب نسخه پشتیبان');
   await page.fill('form[data-submit="add-acc"] input[name="opening"]', '2500000');
   await page.click('form[data-submit="add-acc"] button[type="submit"]');
 
+  // ثبت فرم غیرهمزمان است (Web Lock)؛ پیش از ساخت پشتیبان منتظر اعمال آن بمان
+  await expect.poll(() => page.evaluate(() => DB.get().accounts.length)).toBe(1);
   const backup = await page.evaluate(async () => {
     const data = structuredClone(DB.get());
     // سازگاری backward-compatible با فایل‌هایی که مقدار legacy theme=hc دارند.
@@ -85,11 +95,12 @@ test('Backup/Restore: فایل Strict با تم HC بازیابی می‌شود 
     return JSON.stringify(envelope);
   });
 
-  await page.click('a[data-id="accounts"]');
+  await nav(page, 'accounts');
   await page.fill('form[data-submit="add-acc"] input[name="name"]', 'حساب بعد از تهیه پشتیبان');
   await page.fill('form[data-submit="add-acc"] input[name="opening"]', '100000');
   await page.click('form[data-submit="add-acc"] button[type="submit"]');
-  await page.click('a[data-id="settings"]');
+  await expect.poll(() => page.evaluate(() => DB.get().accounts.length)).toBe(2);
+  await nav(page, 'settings');
   await page.locator('input[data-change="restore-file"]').setInputFiles({
     name: 'high-contrast-backup.json',
     mimeType: 'application/json',
@@ -97,19 +108,20 @@ test('Backup/Restore: فایل Strict با تم HC بازیابی می‌شود 
   });
   await page.locator('.ov button[data-ok]').click();
   await expect(page.locator('#toast')).toContainText('بازیابی با موفقیت انجام شد');
-  await page.click('a[data-id="accounts"]');
+  await nav(page, 'accounts');
   await expect(page.locator('#view')).toContainText('حساب نسخه پشتیبان');
   await expect(page.locator('#view')).not.toContainText('حساب بعد از تهیه پشتیبان');
 });
 
 test('Backup رمزگذاری‌شده: خروجی AES-GCM دریافت و با رمز درست بازیابی می‌شود', async ({ page }) => {
   await page.goto(URL);
-  await page.click('a[data-id="accounts"]');
+  await nav(page, 'accounts');
   await page.fill('form[data-submit="add-acc"] input[name="name"]', 'حساب رمزنگاری');
   await page.fill('form[data-submit="add-acc"] input[name="opening"]', '700000');
   await page.click('form[data-submit="add-acc"] button[type="submit"]');
-  await page.click('a[data-id="settings"]');
+  await nav(page, 'settings');
 
+  await page.click('.set-tabs button:has-text("پشتیبان")');
   const downloadPromise = page.waitForEvent('download');
   await page.click('button[data-action="export-json-enc"]');
   await page.locator('.ov input[name="pw"]').fill('strong-backup-password');
@@ -119,29 +131,29 @@ test('Backup رمزگذاری‌شده: خروجی AES-GCM دریافت و با 
   const backupPath = await download.path();
   expect(backupPath).toBeTruthy();
 
-  await page.click('a[data-id="accounts"]');
+  await nav(page, 'accounts');
   await page.fill('form[data-submit="add-acc"] input[name="name"]', 'حساب جدید');
   await page.fill('form[data-submit="add-acc"] input[name="opening"]', '100000');
   await page.click('form[data-submit="add-acc"] button[type="submit"]');
-  await page.click('a[data-id="settings"]');
+  await nav(page, 'settings');
   await page.locator('input[data-change="restore-file"]').setInputFiles(backupPath);
   await page.locator('.ov button[data-ok]').click();
   await page.locator('.ov input[name="pw"]').fill('strong-backup-password');
   await page.locator('.ov form button[type="submit"]').click();
   await expect(page.locator('#toast')).toContainText('بازیابی با موفقیت انجام شد');
-  await page.click('a[data-id="accounts"]');
+  await nav(page, 'accounts');
   await expect(page.locator('#view')).toContainText('حساب رمزنگاری');
   expect(await page.evaluate(() => DB.get().accounts.some(a => a.name === 'حساب جدید'))).toBe(false);
 });
 
 test('قرارداد اقساطی: ساخت قرارداد، مشاهده اقساط و ثبت پرداخت روی حساب', async ({ page }) => {
   await page.goto(URL);
-  await page.click('a[data-id="accounts"]');
+  await nav(page, 'accounts');
   await page.fill('form[data-submit="add-acc"] input[name="name"]', 'حساب دریافت اقساط');
   await page.fill('form[data-submit="add-acc"] input[name="opening"]', '0');
   await page.click('form[data-submit="add-acc"] button[type="submit"]');
 
-  await page.click('a[data-id="installments"]');
+  await nav(page, 'installments');
   const form = page.locator('form[data-submit="add-contract"]');
   await form.locator('input[name="title"]').fill('قرارداد آزمون E2E');
   await form.locator('input[name="party"]').fill('طرف قرارداد');
@@ -154,7 +166,7 @@ test('قرارداد اقساطی: ساخت قرارداد، مشاهده اقس
   await form.locator('button[type="submit"]').click();
   await expect(page.locator('#view')).toContainText('قرارداد آزمون E۲E');
   await page.locator('button[data-action="toggle-contract"]').click();
-  await page.locator('button[data-action="pay-inst"][data-n="1"]').click();
+  await page.locator('.inst-row button[data-action="pay-inst"][data-n="1"]').click();
   await page.locator('.ov input[name="a"]').fill('1000000');
   await page.locator('.ov form button[type="submit"]').click();
   await expect(page.locator('#view')).toContainText('پرداخت شده');
@@ -167,11 +179,12 @@ test('قرارداد اقساطی: ساخت قرارداد، مشاهده اقس
 
 test('Vault: فعال‌سازی، بررسی ciphertext در هر دو مخزن، unlock و خاموش‌سازی', async ({ page }) => {
   await page.goto(URL);
-  await page.click('a[data-id="accounts"]');
+  await nav(page, 'accounts');
   await page.fill('form[data-submit="add-acc"] input[name="name"]', 'حساب Vault');
   await page.fill('form[data-submit="add-acc"] input[name="opening"]', '900000');
   await page.click('form[data-submit="add-acc"] button[type="submit"]');
-  await page.click('a[data-id="settings"]');
+  await nav(page, 'settings');
+  await page.click('.set-tabs button:has-text("امنیت")');
   await page.click('button[data-action="vault-toggle"]');
   await page.locator('.ov input[name="a"]').fill('strong-vault-password');
   await page.locator('.ov input[name="b"]').fill('strong-vault-password');
@@ -189,7 +202,8 @@ test('Vault: فعال‌سازی، بررسی ciphertext در هر دو مخزن
   await page.locator('#vaultLock input[type="password"]').fill('strong-vault-password');
   await page.locator('#vaultLock button[type="submit"]').click();
   await expect(page.locator('#vaultLock')).toHaveCount(0);
-  await page.click('a[data-id="settings"]');
+  await nav(page, 'settings');
+  await page.click('.set-tabs button:has-text("امنیت")');
   await page.click('button[data-action="vault-toggle"]');
   await page.locator('.ov input[name="p"]').fill('strong-vault-password');
   await page.locator('.ov form button[type="submit"]').click();
@@ -254,7 +268,7 @@ test('تم و هدرهای دفاعی: تغییر تم revision مالی را ع
 
   await page.goto(URL);
   const before = await page.evaluate(() => DB.get().rev);
-  await page.click('a[data-id="settings"]');
+  await nav(page, 'settings');
   await page.locator('button[data-action="toggle-hc"]').click();
   const after = await page.evaluate(() => DB.get().rev);
   expect(after).toBe(before);
@@ -263,7 +277,7 @@ test('تم و هدرهای دفاعی: تغییر تم revision مالی را ع
 
 test('ثبت سریع: چیپ‌های مبلغ و کنترل سرصفحه روزانه', async ({ page }) => {
   await page.goto(URL);
-  await page.click('a[data-id="accounts"]');
+  await nav(page, 'accounts');
   await page.fill('form[data-submit="add-acc"] input[name="name"]', 'بانک چیپ');
   await page.fill('form[data-submit="add-acc"] input[name="opening"]', '500000');
   await page.click('form[data-submit="add-acc"] button[type="submit"]');
@@ -272,7 +286,7 @@ test('ثبت سریع: چیپ‌های مبلغ و کنترل سرصفحه رو�
   await page.fill('.ov form input[name="title"]', 'خرید سریع');
   await page.click('.ov .amt-chip[data-amt="100000"]');
   await page.click('.ov form button[type="submit"]');
-  await page.click('a[data-id="transactions"]');
+  await nav(page, 'transactions');
   await expect(page.locator('.tx-day-head').first()).toContainText('امروز');
 });
 
@@ -284,11 +298,11 @@ test('میانبر Ctrl+K به صفحه جستجو می‌رود', async ({ page
 
 test('تکرار یک‌کلیکی تراکنش و آرشیو هدف پس‌انداز', async ({ page }) => {
   await page.goto(URL);
-  await page.click('a[data-id="accounts"]');
+  await nav(page, 'accounts');
   await page.fill('form[data-submit="add-acc"] input[name="name"]', 'بانک آرشیو');
   await page.fill('form[data-submit="add-acc"] input[name="opening"]', '500000');
   await page.click('form[data-submit="add-acc"] button[type="submit"]');
-  await page.click('a[data-id="capital"]');
+  await nav(page, 'capital');
   await page.fill('form[data-submit="add-goal"] input[name="title"]', 'لپ‌تاپ');
   await page.fill('form[data-submit="add-goal"] input[name="target"]', '1000000');
   await page.click('form[data-submit="add-goal"] button[type="submit"]');

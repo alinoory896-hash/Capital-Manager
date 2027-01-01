@@ -84,7 +84,7 @@ function makeSandbox(withIDB = true) {
     navigator: {}
   };
   vm.createContext(ctx);
-  for (const f of ['js/calculations.js', 'js/storage-idb.js', 'js/database.js']) {
+  for (const f of ['js/calculations.js', 'js/storage-idb.js', 'js/vault.js', 'js/database.js']) {
     vm.runInContext(read(f), ctx, { filename: f });
   }
   const mods = vm.runInContext('({ IDBStore, DB })', ctx);
@@ -153,14 +153,14 @@ function makeSandbox(withIDB = true) {
     assert.ok(snap && JSON.parse(snap).data);
   });
 
-  await test('P10-6: index.html اسکریپت storage-idb.js را قبل از database.js بارگذاری می‌کند و sw.js نسخه v67.1.2 است', async () => {
+  await test('P10-6: index.html اسکریپت storage-idb.js را قبل از database.js بارگذاری می‌کند و sw.js نسخه v68.4.0 است', async () => {
     const html = read('index.html');
     const iIdb = html.indexOf('js/storage-idb.js');
     const iDb = html.indexOf('js/database.js');
     assert.ok(iIdb > -1 && iDb > -1 && iIdb < iDb, 'storage-idb.js باید قبل از database.js لود شود');
     const sw = read('sw.js');
     assert.ok(sw.includes("'./js/storage-idb.js'"), 'sw.js باید storage-idb.js را پیش‌بارگذاری کند');
-    assert.match(sw, /CACHE_PREFIX \+ 'v67.1.2'/);
+    assert.match(sw, /CACHE_PREFIX \+ 'v68.4.0'/);
   });
 
   await test('P10-7: restoreFromIDBIfNewer پشت قفل PIN صفحه را رندر نمی‌کند و روی داده خراب writeLocked را دور نمی‌زند', async () => {
@@ -183,7 +183,7 @@ function makeSandbox(withIDB = true) {
       window: { addEventListener: () => {} },
       navigator: {}
     });
-    for (const f of ['js/calculations.js', 'js/storage-idb.js', 'js/database.js']) {
+    for (const f of ['js/calculations.js', 'js/storage-idb.js', 'js/vault.js', 'js/database.js']) {
       vm.runInContext(read(f), ctx2, { filename: f });
     }
     const { DB: DB2, IDBStore: IDB2 } = vm.runInContext('({ DB, IDBStore })', ctx2);

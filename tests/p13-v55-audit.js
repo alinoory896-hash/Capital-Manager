@@ -29,7 +29,7 @@ function makeSandbox() {
   };
   vm.createContext(sandbox);
   [
-    'js/calculations.js', 'js/database.js', 'js/accounts.js',
+    'js/calculations.js', 'js/vault.js', 'js/database.js', 'js/accounts.js',
     'js/transactions.js', 'js/installments.js', 'js/debts.js',
     'js/capital.js', 'js/savings.js', 'js/charts.js',
     'js/categories.js', 'js/backup.js', 'js/reports.js', 'js/dashboard.js'
@@ -132,14 +132,14 @@ test('Capital.summary(asOf) حساب‌های بازشده بعد از asOf را
   assert.strictEqual(todaySum.partialHistorical, false);
 });
 
-test('sw.js فقط هنگام نصب cache می‌نویسد و نسخه v67.1.2 دارد', () => {
+test('sw.js فقط هنگام نصب cache می‌نویسد و نسخه v68.4.0 دارد', () => {
   const sw = read('sw.js');
   assert.ok(!sw.includes('cache.put('), 'نوشتن در زمان اجرا نسخه‌ها را مخلوط می‌کند');
-  assert.ok(sw.includes("CACHE_PREFIX + 'v67.1.2'"));
+  assert.ok(sw.includes("CACHE_PREFIX + 'v68.4.0'"));
 });
 
 test('Vault.enable و Vault.disable و DB.locked شامل مکانیزم rollback هستند', () => {
-  const dbSrc = read('js/database.js');
+  const dbSrc = (read('js/vault.js') + read('js/database.js'));
   assert.ok(dbSrc.includes('const written = [];'), 'enable/disable باید کلیدهای نوشته‌شده را برای rollback نگه دارند');
   assert.ok(dbSrc.includes('restoreInPlace(snap);') && dbSrc.includes('await Vault.flush();'), 'locked() در خطای Vault.flush باید state حافظه را برگرداند');
 });

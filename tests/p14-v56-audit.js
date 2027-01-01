@@ -29,7 +29,7 @@ function makeSandbox() {
   };
   vm.createContext(sandbox);
   [
-    'js/calculations.js', 'js/database.js', 'js/accounts.js',
+    'js/calculations.js', 'js/vault.js', 'js/database.js', 'js/accounts.js',
     'js/transactions.js', 'js/installments.js', 'js/debts.js',
     'js/capital.js', 'js/savings.js', 'js/charts.js',
     'js/categories.js', 'js/backup.js', 'js/reports.js', 'js/dashboard.js'

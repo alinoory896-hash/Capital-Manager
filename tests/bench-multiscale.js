@@ -15,7 +15,7 @@ global.localStorage = {
 
 const root = path.join(__dirname, '..');
 const modules = [
-  'calculations', 'database', 'accounts', 'transactions', 'installments', 'debts',
+  'calculations', 'vault', 'database', 'accounts', 'transactions', 'installments', 'debts',
   'capital', 'categories', 'calendar', 'notifications', 'reports', 'search',
   'charts', 'ui', 'dashboard', 'backup'
 ];

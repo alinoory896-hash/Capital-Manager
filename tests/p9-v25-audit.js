@@ -50,6 +50,7 @@ function makeSandbox() {
   vm.createContext(ctx);
   for (const f of [
     'js/calculations.js',
+    'js/vault.js',
     'js/database.js',
     'js/accounts.js',
     'js/transactions.js',

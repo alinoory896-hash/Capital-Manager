@@ -35,6 +35,7 @@ test('F-04 F-05 جریمه سود را زیاد نمی‌کند و نام خاص
 
 test('F-02 F-07 F-08 U-02 U-03 U-04 رفتار رابط', async ({ page }) => {
   await page.evaluate(() => go('reports'));
+  await page.locator('details.exp > summary').click();
   await expect(page.locator('[data-action=exp-rep][data-kind=csv]')).toBeVisible();
   await expect(page.locator('[data-action=rep-preset]').first()).toBeVisible();
   const d = await page.evaluate(async () => {
@@ -46,6 +47,7 @@ test('F-02 F-07 F-08 U-02 U-03 U-04 رفتار رابط', async ({ page }) => {
   expect(d).toBe(true);
   await expect(page.locator('#view')).toContainText('یادداشت تست');
   await expect(page.locator('#side')).toBeHidden();
+  await page.locator('.row-more').first().click();
   await page.locator('[data-action=edit-debt]').first().focus();
   await page.evaluate(() => render());
   await expect(page.locator('[data-action=edit-debt]').first()).toBeFocused();
@@ -69,7 +71,7 @@ test('S-01 U-06 مبلغ مخفی و متن حداقل ۱۲ پیکسل', async (
 test('درباره ما: انتهای منو، نسخه، ایمیل و بررسی به‌روزرسانی', async ({ page }) => {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await expect(page.locator('#nav a').last()).toHaveText('درباره ما');
-  await page.locator('#tabs [data-action=menu]').click();
+  await page.locator('#menuBtn').click();
   await page.locator('#nav a').last().click();
   await expect(page.locator('#appVersion')).toHaveText(require('../../package.json').version);
   await expect(page.locator('a[href^="mailto:alinoory896@gmail.com"]')).toHaveText('alinoory896@gmail.com');

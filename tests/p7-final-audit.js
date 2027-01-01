@@ -33,7 +33,7 @@ function makeEnv() {
   ctx.window = ctx;
   vm.createContext(ctx);
   [
-    'js/calculations.js', 'js/database.js', 'js/accounts.js', 'js/transactions.js',
+    'js/calculations.js', 'js/vault.js', 'js/database.js', 'js/accounts.js', 'js/transactions.js',
     'js/installments.js', 'js/debts.js', 'js/capital.js', 'js/reports.js',
     'js/calendar.js', 'js/notifications.js', 'js/categories.js', 'js/search.js',
     'js/charts.js', 'js/dashboard.js', 'js/backup.js'
@@ -85,8 +85,8 @@ async function test(name, fn) {
 
   await test('P7-5: کامنت و نسخه کش sw.js هر دو v65.2 هستند', () => {
     const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-    assert.match(sw, /Service Worker نسخه‌دار v67/);
-    assert.match(sw, /CACHE_PREFIX \+ 'v67.1.2'/);
+    assert.match(sw, /Service Worker نسخه‌دار v68/);
+    assert.match(sw, /CACHE_PREFIX \+ 'v68.4.0'/);
   });
 
   console.log(`\nنتیجه P7: ${pass} موفق، ${fail} ناموفق`);

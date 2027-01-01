@@ -27,7 +27,7 @@ function makeStorageSandbox(withIDB = true) {
     }
   };
   vm.createContext(sandbox);
-  for (const file of ['js/calculations.js', 'js/storage-idb.js', 'js/database.js', 'js/accounts.js', 'js/transactions.js', 'js/installments.js', 'js/debts.js', 'js/capital.js', 'js/savings.js', 'js/reports.js', 'js/dashboard.js', 'js/charts.js', 'js/notifications.js', 'js/views.js']) {
+  for (const file of ['js/calculations.js', 'js/storage-idb.js', 'js/vault.js', 'js/database.js', 'js/accounts.js', 'js/transactions.js', 'js/installments.js', 'js/debts.js', 'js/capital.js', 'js/savings.js', 'js/reports.js', 'js/dashboard.js', 'js/charts.js', 'js/notifications.js', 'js/views.js']) {
     vm.runInContext(read(file), sandbox, { filename: file });
   }
   const modules = vm.runInContext('({ DB, Calc, IDBStore, Accounts, Tx, Inst, Debts, Capital, Savings, Rep, Dash, Charts, Notif })', sandbox);

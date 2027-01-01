@@ -28,7 +28,7 @@ function makeSandbox() {
     Blob: class Blob {}
   };
   vm.createContext(sandbox);
-  for (const f of ['js/calculations.js', 'js/database.js', 'js/accounts.js', 'js/transactions.js']) {
+  for (const f of ['js/calculations.js', 'js/vault.js', 'js/database.js', 'js/accounts.js', 'js/transactions.js']) {
     vm.runInContext(read(f), sandbox, { filename: f });
   }
   return vm.runInContext('({ DB, Calc, Accounts, Tx })', sandbox);
@@ -116,9 +116,9 @@ async function test(name, fn) {
     assert.ok(actions.includes('tags: Array.isArray(t.tags)'), 'حفظ tags در dup-tx نیست');
   });
 
-  await test('نسخه sw.js برابر v67.1.2 و package.json برابر 67.1.2 است', () => {
-    assert.ok(read('sw.js').includes("CACHE_PREFIX + 'v67.1.2'"));
-    assert.ok(read('package.json').includes('"version": "67.1.2"'));
+  await test('نسخه sw.js برابر v68.4.0 و package.json برابر 68.4.0 است', () => {
+    assert.ok(read('sw.js').includes("CACHE_PREFIX + 'v68.4.0'"));
+    assert.ok(read('package.json').includes('"version": "68.4.0"'));
   });
 
   console.log(`\nنتیجه p20-v65-tags: ${pass} موفق، ${fail} ناموفق`);
